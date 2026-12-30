@@ -1,4 +1,4 @@
-const CACHE='shiji-1';
+const CACHE='shiji-2';
 self.addEventListener('install',ev=>ev.waitUntil(caches.open(CACHE).then(c=>c.addAll(['/','/app.js','/style.css','/icon.png','/manifest.webmanifest']))));
 self.addEventListener('activate',ev=>ev.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('shiji-')&&k!==CACHE).map(k=>caches.delete(k))))));
 self.addEventListener('fetch',ev=>{

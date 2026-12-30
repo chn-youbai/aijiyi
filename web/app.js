@@ -187,6 +187,7 @@ async function sync(){
     }
     // Validate new ciphertext before replacing any local copy.
     for(const item of map.values())if(item.seq>state.cursor)await readRecord(key,item);
+    let received=[],deliveryFailed=false;try{received=await receive(map)}catch{deliveryFailed=true}
     let retry=false;
     for(const item of map.values())if(item.dirty){
       if(await api('put',item))item.dirty=false;else retry=true;
@@ -194,6 +195,9 @@ async function sync(){
     await commit({...state,cursor:after,items:Array.from(map.values()),last:Date.now()});
     await refresh();
     if(conflicts)toast('检测到同时修改，已保留不同版本。删除冲突时保留正文。');
+    if(!retry)for(const id of received)await api("ack",{id});
+    if(received.length)toast("收到 "+received.length+" 条 AI 投递");
+    if(deliveryFailed)showStatus("已同步档案，投递接口暂不可用");
     if(retry)showStatus('另一台设备有更新，请再同步一次');
   }catch(e){showStatus(e.name==='Error'?e.message:'同步失败，本机记录保留')}
   finally{busy=false}
@@ -386,3 +390,29 @@ window.addEventListener('online',()=>{if(!$('home').hidden&&state.auto)sync()});
   if(state){header=state.head;passwordPage()}
   $('gate').hidden=false;
 })().catch(()=>{$('gate').hidden=false;$('connect').disabled=true;toast('无法使用本机存储，请用非隐私模式打开')});
+
+async function receive(map){
+  let data=await api('delivery-key');
+  const algo={name:'RSA-OAEP',hash:'SHA-256'};
+  if(!data.box){
+    const pair=await crypto.subtle.generateKey({...algo,modulusLength:2048,publicExponent:new Uint8Array([1,0,1])},true,['encrypt','decrypt']);
+    const pub=await crypto.subtle.exportKey('jwk',pair.publicKey);
+    const priv=await seal(key,'inbox',await crypto.subtle.exportKey('jwk',pair.privateKey));
+    data=await api('delivery-key',{id:uid(),box:JSON.stringify({pub,priv})});
+  }
+  const rows=await api('inbox'),ids=[];
+  if(!rows.length)return ids;
+  const priv=await crypto.subtle.importKey('jwk',await unseal(key,'inbox',JSON.parse(data.box).priv),algo,false,['decrypt']);
+  for(const {id,box} of rows){
+    try{
+      const {wrapped,body}=JSON.parse(box);
+      const raw=await crypto.subtle.decrypt({name:'RSA-OAEP'},priv,decode(wrapped));
+      const k=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['decrypt']);
+      const rec=await unseal(k,'send/'+id,body);
+      if(typeof rec.text!=='string'||!rec.text.trim()||typeof rec.title!=='string')throw Error();
+      if(!map.has(id))map.set(id,await pack({id,text:rec.text,title:rec.title.slice(0,160),space:'AI 投递',kind:'对话',time:Date.now()}));
+      ids.push(id);
+    }catch{toast('收到无法验证的投递，已跳过')}
+  }
+  return ids;
+}

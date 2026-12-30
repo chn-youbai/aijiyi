@@ -28,3 +28,16 @@
 ```sh
 node -e "const c=require('node:crypto'),s=c.randomBytes(24).toString('hex');require('node:fs').writeFileSync('device-code.txt',s,{mode:0o600,flag:'wx'});console.log(c.createHash('sha256').update(s).digest('hex'))"
 ```
+
+## AI 单向投递
+
+部署升级时在原 D1 执行 inbox.sql，另生成一个与设备码无关的 48 位随机十六进制投递码，按设备码同样的算法设置独立的 SEND_HASH 密钥。原 ACCESS_HASH 保持不变。首次解锁同步将生成收件密钥，私钥经档案密钥加密后保存。不要单独删除 delivery 表的 keys 行。更换服务时需要更新脚本地址、重新配对并在原站收完待投递项。
+
+发送端需 Node 24。用 SHIJI_CODE_FILE 指向私有投递码文件，默认路径是项目工作目录上一级的 send-code.txt。SHIJI_URL 只可设置为自己部署的可信 HTTPS 来源。请勿将投递码放入对话、Git、截图或普通自定义指令。投递码可以获取公钥并投递，不能读取、修改已有档案。遗失时轮换 SEND_HASH。所有持有该码的人都可以投递，收到的内容按不可信参考资料处理。
+
+```sh
+node --use-env-proxy send.mjs --check
+node --use-env-proxy send.mjs "本次讨论" < permitted-note.txt
+```
+
+成功回执仅代表进入加密收件队列。手机每次同步最多接收 10 条，写入档案后清除待投递项。正文单次不超过 440 KB，最多 200 个排队项。未同步的条目不在备份中。无权读取聊天的后台进程无法自动保存对话。要在其他会话中投递，需要相应工具、授权和投递凭据。

@@ -1,8 +1,9 @@
 // Test harness: use Node 24 Web Crypto and SQLite with the Worker interface.
 const {DatabaseSync}=require('node:sqlite'), http=require('node:http'),fs=require('node:fs'),cryptoNode=require('node:crypto');
 const db=new DatabaseSync(':memory:');db.exec(fs.readFileSync('schema.sql','utf8'));
+db.exec(fs.readFileSync('inbox.sql','utf8'));
 crypto.subtle.timingSafeEqual=cryptoNode.timingSafeEqual;
-const env={ACCESS_HASH:cryptoNode.createHash('sha256').update('a'.repeat(48)).digest('hex'),DB:{
+const env={SEND_HASH:cryptoNode.createHash('sha256').update('b'.repeat(48)).digest('hex'),ACCESS_HASH:cryptoNode.createHash('sha256').update('a'.repeat(48)).digest('hex'),DB:{
   prepare(sql){
     const stmt=db.prepare(sql);
     let params=[];

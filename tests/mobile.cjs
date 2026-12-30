@@ -74,6 +74,9 @@ let base;
   assert.equal(await a.locator('.entry').count(),12);
   await a.click('#lock');await a.waitForSelector('#pass');
   assert.equal(await a.inputValue('#pass'),'');
+  const folder=require("node:fs").mkdtempSync(require("node:os").tmpdir()+"/delivery-");const code=folder+"/test";require("node:fs").writeFileSync(code,"b".repeat(48));
+  await new Promise((ok,fail)=>{const child=require("node:child_process").execFile(process.execPath,["send.mjs","测试投递"],{env:{...process.env,SHIJI_URL:base,SHIJI_CODE_FILE:code}},e=>e?fail(e):ok());child.stdin.end("秘密投递文字")});
+  await sync(b);assert.match(await b.locator("#list").innerText(),/秘密投递文字/);assert.equal(db.prepare("SELECT count(*) n FROM delivery").get().n,1);console.log("Delivery passed");
   assert.deepEqual(errors,[]);console.log('Offline, wrong password, lock and reconnect OK');
 })().catch(async e=>{
   console.error(e);

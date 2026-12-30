@@ -8,11 +8,41 @@ const headers = {
 const json=(body,status=200)=>Response.json(body,{status,headers});
 async function api(req,env,url){
   const token=(req.headers.get('Authorization')||'').match(/^Bearer ([a-f0-9]{48})$/)?.[1];
-  if(!token||!env.ACCESS_HASH) return json({},401);
+  const sending=url.pathname==='/api/send'||url.pathname==='/api/public-key';
+  const hash=sending?env.SEND_HASH:env.ACCESS_HASH;
+  if(!token||!hash) return json({},401);
   const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token));
-  const expected=Uint8Array.from(env.ACCESS_HASH.match(/../g),h=>parseInt(h,16));
+  const expected=Uint8Array.from(hash.match(/../g),h=>parseInt(h,16));
   if(!crypto.subtle.timingSafeEqual(digest,expected)) return json({},401);
   const db=env.DB;
+  if(url.pathname==='/api/public-key'){
+    const row=await db.prepare("SELECT box FROM delivery WHERE id='keys'").first();
+    return json({pub:row?JSON.parse(row.box).pub:null});
+  }
+  if(url.pathname==='/api/delivery-key'&&req.method==='GET'){
+    return json(await db.prepare("SELECT box FROM delivery WHERE id='keys'").first()||{});
+  }
+  if(url.pathname==='/api/inbox'&&req.method==='GET'){
+    return json((await db.prepare("SELECT * FROM delivery WHERE id!='keys' ORDER BY rowid LIMIT 10").all()).results);
+  }
+  if(req.method==='POST'&&['/api/send','/api/delivery-key','/api/ack'].includes(url.pathname)){
+    const len=Number(req.headers.get('Content-Length'));
+    if(!len||len>650000||req.headers.get('Content-Type')!=='application/json')return json({},400);
+    const {id,box}=await req.json();
+    if(typeof id!=='string'||!/^[0-9a-f-]{36}$/.test(id))return json({},400);
+    if(url.pathname==='/api/ack'){
+      await db.prepare("DELETE FROM delivery WHERE id=?").bind(id).run();return json({ok:true});
+    }
+    if(typeof box!=='string'||box.length<400||box.length>640000)return json({},400);
+    if(url.pathname==='/api/delivery-key'){
+      if(box.length>12000)return json({},400);
+      await db.prepare("INSERT OR IGNORE INTO delivery VALUES('keys',?)").bind(box).run();
+      return json(await db.prepare("SELECT box FROM delivery WHERE id='keys'").first());
+    }
+    const res=await db.prepare("INSERT OR IGNORE INTO delivery SELECT ?,? WHERE (SELECT count(*) FROM delivery)<201 AND EXISTS(SELECT 1 FROM delivery WHERE id='keys')").bind(id,box).run();
+    return res.meta.changes?json({ok:true,id}):json({},409);
+  }
+
   if(req.method==='GET' && url.pathname==='/api/header'){
     return json(await db.prepare("SELECT box FROM vault WHERE id='header'").first()||{});
   }
