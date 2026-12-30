@@ -1,0 +1,65 @@
+:root{--dark:#143f39;--mint:#e4eee5;--edge:#dfe4db;--bg:#f6f6ef;--ink:#19352f;color:var(--ink);background:var(--bg);font:16px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+body,h1,h2,h3,p{margin:0}
+main{width:min(100%,690px);margin:auto;padding:max(19px,env(safe-area-inset-top)) 18px calc(60px + env(safe-area-inset-bottom))}
+header,.row,.status,.tools,nav{display:flex;align-items:center;gap:8px}
+header{margin:0 0 22px}
+header img{width:36px;border-radius:11px}
+header b{font-size:20px;letter-spacing:1px}
+.eyebrow{font-size:12px;letter-spacing:2px;color:#66766c;padding:1px 0 0 8px;border-left:1px solid #bfcac4}
+.end{margin-left:auto}
+h1{font-size:26px;letter-spacing:-.5px}
+h2{font-size:21px}
+h3{font-size:17px;margin-top:18px}
+p,small{font-size:14px;color:#596b62;display:block;line-height:1.7;margin:8px 0}
+small{font-size:13px}
+.center{text-align:center;margin:20px 0}
+button,input,textarea,select{font:inherit;color:inherit;min-width:0}
+button{border:0;background:none;cursor:pointer;min-height:42px;padding:7px 9px;border-radius:13px;color:#215d50;font-size:14px;font-weight:600}
+button:active{filter:brightness(.88);background-color:#daebdf}
+button:disabled{opacity:.5;cursor:wait}
+.full,.tools button{font-size:16px;min-height:49px;background:var(--mint)}
+.full{width:100%;margin:8px 0}
+button.primary,.tools button.primary{color:white;background:var(--dark);padding:10px 19px}
+button.danger{color:#a13d31}
+input:not([type=checkbox]),textarea,select{font-size:16px;display:block;width:100%;padding:13px;background:#fafbf8;border:1px solid var(--edge);border-radius:13px;margin:8px 0 14px;line-height:1.55}
+input[type=checkbox]{width:21px;height:21px;accent-color:#226457;flex-shrink:0}
+textarea{height:clamp(145px,30dvh,350px);resize:vertical;overflow-wrap:anywhere}
+:focus-visible{outline:2px solid #478571;outline-offset:1px}
+label{font-size:15px;font-weight:600}
+.hero{padding:20px 10px 22px;text-align:center;border-radius:24px;background:var(--dark);color:#fffdee}
+.hero svg{width:100%;max-width:400px;display:block;margin:0 auto 14px}
+.hero p{color:#cee4d5;margin-bottom:0}
+.card,button.entry{border-radius:20px;background:white;padding:20px;margin:15px 0 0;border:1px solid var(--edge);box-shadow:0 4px 18px #143f3905}
+.status{font-size:13px;color:#516e60;margin:1px 0 12px}
+.status i{background:#669779;width:7px;height:7px;flex-shrink:0;border-radius:100%}
+.status.warn i{background:#c27a32}
+.status button{flex-shrink:0;text-decoration:underline;margin-left:auto}
+.tools{margin:5px 0 18px}
+.tools button{flex:1;padding:10px 3px}
+#query{background:white}
+nav{gap:4px;justify-content:space-between}
+nav button{flex:1;padding:5px;font-size:14px}
+nav .active{background:#d6e9da}
+.entry{display:block;width:100%;text-align:left;overflow-wrap:anywhere}
+button.entry{margin:0 0 12px;font-weight:400;color:var(--ink);padding:16px}
+.entry b{font-size:17px;display:block;margin-top:7px}
+.entry p,.entry b,.choice span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.entry p{margin:5px 0 0}
+.meta{font-size:12px;color:#64786e}
+.tag{background:#edf4e9;padding:3px 8px;border-radius:8px;color:#315f50;flex:none}
+.meta time{white-space:nowrap}
+.blank{padding:34px 20px;text-align:center;background:#ebeee5;border-radius:20px}
+.blank b{font-size:17px}
+dialog{border:0;background:white;color:inherit;padding:0 18px 12px;border-radius:22px;max-width:570px;max-height:90dvh;width:calc(100% - 26px);overscroll-behavior:contain}
+dialog::backdrop{background:rgba(9,34,28,.45)}
+.title,.foot{position:sticky;background:white;padding:9px 0;z-index:1}
+.title{top:0}
+.foot{bottom:0}
+hr{border:0;border-top:1px solid var(--edge);margin:20px 0}
+.choice{padding:11px 0;border-bottom:1px solid var(--edge);font-size:14px;overflow-wrap:anywhere}
+#preview{height:15dvh;min-height:80px;font-size:14px;margin:0}
+#toast{background:#183e36;color:white;position:fixed;bottom:max(20px,env(safe-area-inset-bottom));left:50%;width:max-content;max-width:90vw;text-align:center;transform:translateX(-50%);padding:12px 18px;font-size:14px;border-radius:14px;z-index:10;pointer-events:none}
+@media(max-width:480px){dialog{margin:auto auto 0;width:100%;border-radius:24px 24px 0 0;padding-bottom:max(18px,env(safe-area-inset-bottom))}header{gap:6px}header button{padding:6px}.hero h1{font-size:23px}}
+@media(max-width:370px){.eyebrow{display:none}main{padding-inline:12px}nav button{font-size:13px}}

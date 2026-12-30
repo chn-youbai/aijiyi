@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f6f6ef"><meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon.png">
+<link rel="icon" href="/icon.png"><link rel="stylesheet" href="/style.css">
+<title>拾记 · 对话档案</title><script defer src="/app.js"></script>
+</head>
+<body>
+<main>
+<header><img src="/icon.png" alt=""><b>拾记</b><span class="eyebrow">对话档案</span><div class="end"></div><button id="lock" hidden>锁定</button><button id="help">使用说明</button></header>
+<section id="gate" hidden>
+<div class="hero">
+<svg viewBox="0 0 320 120" aria-hidden="true">
+<path stroke="#accdb1" fill="none" stroke-dasharray="4 5" d="M-3 88 Q 40 118 86 61 T161 43 T251 54 T330 22"/>
+<g transform="rotate(-13 130 68)"><rect x="83" y="24" width="93" height="79" rx="9" fill="#90c4a4"/><path fill="none" stroke="#23624e" stroke-width="4" stroke-linecap="round" d="M99 41h33m-33 10h49m-49 10h24"/></g>
+<g transform="rotate(9 190 58)"><rect x="141" y="17" width="89" height="79" rx="9" fill="#fcf8df"/><path fill="none" stroke="#adc9a8" stroke-width="4" stroke-linecap="round" d="M157 35h31m-31 12h57m-57 12h42m-42 12h50"/></g>
+<path fill="#f2bb70" d="M85 59h55l11 11h82v29q0 11-11 11H96q-11 0-11-11Z"/>
+<path fill="#fff3cf" d="M151 82h30v5h-30zM259 48q2 11 12 13-10 2-12 13-2-11-12-13 10-2 12-13M58 14q2 7 9 9-7 1-9 9-1-8-9-9 8-2 9-9"/>
+</svg>
+<h1 id="headline">把重要对话带在身边</h1><p id="intro">本机加密保存，按需同步到另一台手机。</p>
+</div>
+<div class="card" id="pair">
+<label for="code">设备连接码</label>
+<input id="code" autocomplete="off" type="password" maxlength="60" placeholder="从连接码文件复制 48 位字符">
+<button class="primary full" id="connect">连接我的档案</button>
+<small>首次使用和更换设备时需要连接码。请先添加到主屏幕，再从图标打开，避免切换到不同的存储空间。</small>
+</div>
+<form id="open" class="card" hidden>
+<label for="pass" id="passLabel">解密口令</label>
+<input id="pass" type="password" maxlength="256" placeholder="输入你的口令" autocomplete="current-password">
+<div id="twice" hidden><label for="confirmPass">再次输入</label><input type="password" maxlength="256" id="confirmPass" autocomplete="new-password" placeholder="确认解密口令"><small>至少 12 个字符，建议使用密码管理器。口令仅在本机使用，丢失后无法找回。</small></div>
+<label class="row" id="initialSync"><input type="checkbox" id="initialAuto" checked>保存和解锁时自动同步密文</label><button class="primary full" id="enter">解锁</button>
+<button id="back" type="button" class="full" hidden>返回连接</button>
+</form>
+<small class="center">仅归档你有权保存和携带的内容</small>
+</section>
+<section id="home" hidden>
+<div class="row"><h1>我的档案</h1><button class="end" id="settings">同步与备份</button></div>
+<div class="status"><i></i><span id="status" role="status"></span><button id="sync">立即同步</button></div>
+<div class="tools"><button class="primary" id="add">＋ 收录对话</button><button id="carry">带到新对话 ↗</button></div>
+<input type="search" id="query" autocomplete="off" aria-label="搜索" placeholder="搜索标题、正文或工作区">
+<nav id="filters" aria-label="分类"></nav>
+<div class="row"><small id="count"></small><button class="end" id="prompt">复制整理提示词</button></div>
+<div id="list"></div>
+<button class="full" id="more" hidden>再显示 30 条</button>
+</section>
+</main>
+<dialog id="panel">
+<div class="row title"><h2 id="heading"></h2><button class="end" id="close" aria-label="关闭">✕</button></div>
+<section id="edit" hidden>
+<select id="kind" aria-label="分类"></select>
+<input id="space" maxlength="80" placeholder="来源或项目，如「个人 · 12 月」" aria-label="来源或项目">
+<input id="name" maxlength="160" placeholder="标题（可省略）" aria-label="标题">
+<div class="row"><b>正文</b><button class="end" id="paste">粘贴文字</button><button id="fileText">读入文件</button></div>
+<textarea id="body" placeholder="粘贴一段或多轮对话。不要填写密码、验证码或密钥。" aria-label="正文"></textarea>
+<small id="size"></small>
+<div class="row foot"><button id="remove" class="danger">删除</button><button id="copyText">复制正文</button><button id="save" class="end primary">保存</button></div>
+</section>
+<section id="transfer" hidden>
+<p>勾选这次允许带走的内容。复制后，粘贴到新工作区的对话中。长期偏好可单独放入自定义指令。</p>
+<input id="find" type="search" placeholder="筛选记录" aria-label="筛选记录"><div id="choices"></div>
+<div class="foot"><small id="chars"></small><textarea readonly id="preview" placeholder="尚未选择记录" aria-label="交接预览"></textarea><button class="primary full" id="copy">复制交接内容</button></div>
+</section>
+<section id="prefs" hidden>
+<label class="row"><input id="auto" type="checkbox">保存和解锁时自动同步密文</label>
+<p>关闭后仍可点「立即同步」。另一台设备请用同一连接码和口令。同步会传播删除，请另存备份。</p>
+<hr><h3>加密文件</h3>
+<p>备份包含本机全部已保存记录，不含连接码。保存到 iCloud 云盘或手机文件夹，恢复时需原口令。</p>
+<button class="primary full" id="download">下载加密备份</button>
+<button class="full" id="restore">从备份合并记录</button>
+<small>合并跳过重复内容，不覆盖原记录。删除过的内容可能重新出现。</small>
+</section>
+<section id="guide" hidden>
+<h3>01　两台手机，一份档案</h3>
+<p>iPhone 用 Safari 分享菜单中的「添加到主屏幕」。安卓用 Chrome 菜单中的「安装应用」或「添加到主屏幕」。从图标进入，输入连接码。第一台创建口令，第二台用同一口令解锁。</p>
+<h3>02　留住对话</h3>
+<p>回到 ChatGPT，长按消息复制文字，再到这里点「收录对话」。保留原文需要逐段复制，也能导入 UTF-8 的 TXT 或 Markdown。分享链接不含正文，请勿为存档创建公开链接。</p>
+<p>长聊天可以点「复制整理提示词」，在原对话发送，再把你核对过的回答存回来。摘要会遗漏细节。偏好、项目和工具清单可单独分类。</p>
+<h3>03　更换工作区</h3>
+<p>点「带到新对话」，只勾选必要内容，预览并复制。切换工作区后粘贴到新聊天。授权需重新检查，本工具不能查看其他聊天或写入 ChatGPT 内置记忆。</p>
+<h3>04　保护隐私</h3>
+<p>本机和云端保存密文，服务器仍可见时间、条数和大小。手动同步或开启自动同步，确认状态后再清理浏览器。首次连接须联网。锁定前请先保存，退到后台 5 分钟后重新打开会锁定并丢弃未保存输入。剪贴板中的文字不受锁定保护。</p>
+</section>
+<section id="importPanel" hidden>
+<label for="oldPass">这份备份原来的口令</label><input type="password" autocomplete="off" id="oldPass">
+<button id="merge" class="full primary">解密并合并</button>
+</section>
+<section id="manual" hidden><p>浏览器不允许直接复制，请长按全选复制。</p><textarea id="manualText" readonly aria-label="手动复制"></textarea></section>
+</dialog>
+<input hidden id="file" type="file"><div id="toast" role="alert" hidden></div>
+</body></html>
