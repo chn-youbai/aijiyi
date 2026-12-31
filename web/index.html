@@ -6,7 +6,7 @@
 <link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon.png">
 <link rel="icon" href="/icon.png"><link rel="stylesheet" href="/style.css">
 <title>拾记 · 对话档案</title><script defer src="/app.js"></script>
-</head>
+<script defer src="/zip-core.js"></script><script defer src="/migration.js"></script></head>
 <body>
 <main>
 <header><img src="/icon.png" alt=""><b>拾记</b><span class="eyebrow">对话档案</span><div class="end"></div><button id="lock" hidden>锁定</button><button id="help">使用说明</button></header>
@@ -40,6 +40,7 @@
 <div class="row"><h1>我的档案</h1><button class="end" id="settings">同步与备份</button></div>
 <div class="status"><i></i><span id="status" role="status"></span><button id="sync">立即同步</button></div>
 <div class="tools"><button class="primary" id="add">＋ 收录对话</button><button id="carry">带到新对话 ↗</button></div>
+<button id="migrate" class="row"><span class="moveIcon">⇅</span><b>记忆迁移中心</b><span class="end">导入 · 导出 ZIP　›</span></button>
 <input type="search" id="query" autocomplete="off" aria-label="搜索" placeholder="搜索标题、正文或工作区">
 <nav id="filters" aria-label="分类"></nav>
 <div class="row"><small id="count"></small><button class="end" id="prompt">复制整理提示词</button></div>
@@ -49,6 +50,43 @@
 </main>
 <dialog id="panel">
 <div class="row title"><h2 id="heading"></h2><button class="end" id="close" aria-label="关闭">✕</button></div>
+<section id="migration" hidden>
+<div class="switches"><button id="tabIn" aria-pressed="true">导入记忆</button><button id="tabOut" aria-pressed="false">导出档案</button></div>
+<div id="fromAI">
+<h3>从其他 AI 带回记忆</h3>
+<p class="step"><span>1</span>把提示词发到原来的 AI 对话中</p>
+<div class="tip"><span>请根据当前可见的对话，整理我的偏好、项目、工具和重要决定……</span><button id="askAI">复制提示词</button></div>
+<p class="step"><span>2</span>将回答粘贴到这里</p>
+<textarea id="pasted" aria-label="粘贴记忆" placeholder="支持整理后的回答或普通文本"></textarea>
+<button class="full" id="parsePaste">预览并分类</button>
+<hr>
+<div class="row"><h3>导入对话或备份</h3><button id="chooseZip" class="primary end">＋ 选择文件</button></div>
+<p>可选 ChatGPT、Claude 对话 JSON、Gemini 活动 JSON / HTML，或包含这些文件的 ZIP。也支持拾记备份和 TXT、Markdown。</p>
+
+<input id="sourceFile" hidden type="file" accept=".zip,.json,.shiji,.txt,.md,.html,application/zip,application/json,text/html">
+<small id="fileStatus" role="status">仅在本机解析文字。确认导入后按同步设置保存。仅导入有权携带的资料。</small>
+</div>
+<div id="toAI" hidden>
+<h3>加密备份</h3>
+<p>将本机全部记录打包为 ZIP，里面的 .shiji 文件用原解密口令保护。请将文件保存到设备外，口令分开保管。</p>
+<button class="primary full" id="secureZip">下载加密备份 ZIP</button>
+<hr><h3>通用资料包</h3>
+<p>包含 JSON 和按类别整理的 Markdown，便于其他工具阅读。请勿将敏感资料上传到无权访问的工作区。</p>
+<small>文件为明文，不含登录凭据配置。其他 AI 的官方迁移入口可能无法直接识别。</small>
+<button class="full" id="portableZip">选择并导出明文 ZIP</button>
+</div>
+</section>
+<section id="zipUnlock" hidden>
+<label for="zipPassword">输入备份时使用的解密口令</label>
+<input type="password" autocomplete="off" id="zipPassword">
+<button class="primary full" id="openArchive">解密并预览</button>
+</section>
+<section id="review" hidden>
+<p id="originNote"></p>
+<div class="row"><button id="selectImports">全选</button><button id="clearImports">清空选择</button><small class="end" id="importCount"></small></div>
+<div id="reviewCards"></div><button id="nextPage" class="full" hidden>再显示 30 条</button>
+<div class="foot"><button class="primary full" id="commitImports">确认导入</button><button class="full" id="returnMigrate">返回迁移中心</button></div>
+</section>
 <section id="edit" hidden>
 <select id="kind" aria-label="分类"></select>
 <input id="space" maxlength="80" placeholder="来源或项目，如「个人 · 12 月」" aria-label="来源或项目">

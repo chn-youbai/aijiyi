@@ -58,3 +58,6 @@ node --use-env-proxy send.mjs "本次讨论" < permitted-note.txt
 
 ## V6 MCP
 使用见「连接新AI.md」。迁移既有实例需在原 D1 执行 mcp.sql，沿用原有绑定。node build.mjs 打包 mcp.js 和 worker.mjs。不要把设备、投递、读取或登录密钥提交到 Git。测试 tests/mcp.cjs 需要 @modelcontextprotocol/sdk 1.32.3、Playwright 和 Chromium。覆盖授权码与 PKCE、会话权限、工具调用、撤销和版本同步。MCP 客户端使用 90 天不可刷新的令牌。过期连接在下次创建时清理。OAuth 仅接受 ChatGPT 标准回调和公开客户端。自定义域名迁移须同步修改用户文档并重新配置客户端。
+
+## V7 记忆迁移中心
+参阅[手机迁移指南](记忆迁移指南.md)。V7 不更改数据库或密钥。前端本地解析，离线组件 web/zip-core.js 为 @zip.js/zip.js 2.31.1 的 dist/zip-core.min.js，文件头附带 BSD-3-Clause 许可。构建不依赖在线 CDN。使用 node build.mjs 和 node recovery.mjs 生成 Worker 与独立离线阅读器。迁移测试使用 Node 24、Python 3、Playwright 的 WebKit 和 Chromium，运行 node tests/migration.cjs。另运行 node tests/mobile.cjs 与 node tests/mcp.cjs 验证兼容性。测试使用合成数据，未接入个人历史档案。

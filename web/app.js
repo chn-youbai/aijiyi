@@ -350,10 +350,13 @@ $('auto').onchange=async()=>{
   catch(e){$('auto').checked=state.auto;toast(e.message)}
   finally{busy=false}
 };
-handle('download',()=>{
+function backupData(){
   const live=new Set(records.map(r=>r.id));
   const items=state.items.filter(row=>live.has(row.id)).map(({id,version,box})=>({id,version,box}));
-  const blob=new Blob([JSON.stringify({format:'shiji-v1',head:state.head,items})],{type:'application/octet-stream'});
+  return {format:'shiji-v1',head:state.head,items};
+}
+handle('download',()=>{
+  const blob=new Blob([JSON.stringify(backupData())],{type:'application/octet-stream'});
   const a=node('a');a.href=URL.createObjectURL(blob);a.download='shiji-'+new Date().toISOString().slice(0,10)+'.shiji';
   document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
   toast('请在下载列表确认文件已保存');
