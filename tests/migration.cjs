@@ -53,6 +53,16 @@ assert len(json.loads(b.read('memories.json'))['records'])==4 and b'safe answer'
  await p.click('#migrate');await p.screenshot({path:temp+'/mobile.png'});console.log(temp);
  await p.setInputFiles('#sourceFile',temp+'/secure.zip');await p.fill('#zipPassword','bad');await p.click('#openArchive');await p.waitForSelector('#toast');assert.match(await p.innerText('#toast'),/口令/);
  await p.fill('#zipPassword',pass);await p.click('#openArchive');await p.waitForSelector('#review');await save(p,4);
+ await p.click('#migrate');await p.click('#tabOut');await p.click('#gemStart');
+ await p.setInputFiles('#gemFile',temp+'/plain.zip');await p.waitForSelector('#gemResults');
+ assert.match(await p.innerText('#gemInfo'),/通用资料包/);
+ assert.equal(await p.inputValue('#gemText'),'');
+ await p.fill('#gemSearch','先给结论');await p.check('#gemChoices input');
+ assert.match(await p.inputValue('#gemText'),/先给结论/);
+ await download(p,'#gemDownload','gem.txt');
+ assert(!fs.readFileSync(temp+'/gem.txt','utf8').includes('safe answer'));
+ await p.click('#close');assert.equal(await p.locator('.entry').count(),4);
+ console.log('Gemini selection from portable ZIP isolated and verified');
  await load(p,'plain.zip');await p.waitForSelector('#review');assert.match(await p.innerText('#originNote'),/跳过 4/);await p.click('#close');
  await load(p,'fixture.zip');await p.waitForSelector('#review');assert.match(await p.innerText('#originNote'),/跳过 3/);
  assert.deepEqual(errors,[]); console.log('WebKit cross-device restore, password, privacy, both ZIP formats passed');

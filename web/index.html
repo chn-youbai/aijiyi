@@ -67,6 +67,8 @@
 <small id="fileStatus" role="status">仅在本机解析文字。确认导入后按同步设置保存。仅导入有权携带的资料。</small>
 </div>
 <div id="toAI" hidden>
+<button class="primary full" id="gemStart">带到 Gemini · 检查已有 ZIP</button>
+<small>拾记 ZIP 用于本地备份。请勿直接上传到 Gemini 的「导入对话」。</small><hr>
 <h3>带到新 ChatGPT 工作区</h3>
 <p>按会话和消息顺序导出。仅含已逐条投递的原文，普通笔记和摘要不计入。请先核对收件箱。</p>
 <button id="checkChats" class="primary full">同步并核对原文</button>
@@ -82,15 +84,34 @@
 <hr><h3>完整本地备份</h3>
 </div>
 <button id="downloadChats" class="full" hidden>下载对话 ZIP · 明文</button>
-<small>拾记生成的转换文件，第三方导入入口可能不接受。</small><hr>
+<small>这是本地阅读包，不能保证被第三方导入入口识别。</small><hr>
 <h3>加密备份</h3>
 <p>将本机全部记录打包为 ZIP，里面的 .shiji 文件用原解密口令保护。请将文件保存到设备外，口令分开保管。</p>
 <button class="primary full" id="secureZip">下载加密备份 ZIP</button>
 <hr><h3>通用资料包</h3>
 <p>包含 JSON 和按类别整理的 Markdown，便于其他工具阅读。请勿将敏感资料上传到无权访问的工作区。</p>
 <small>文件为明文，不含登录凭据配置。其他 AI 的官方迁移入口可能无法直接识别。</small>
-<button class="full" id="portableZip">选择并导出明文 ZIP</button>
+<button class="full" id="portableZip">导出通用资料包 · 明文 ZIP</button>
 </div>
+</section>
+<section id="gemini" hidden>
+<p>Gemini 的「导入对话」要求来自受支持 AI 的导出包。拾记 ZIP 用于备份。你可以在这里读取旧包或直接选本机资料。</p>
+<div class="tools"><button id="gemZip" class="primary">选择拾记 ZIP</button><button id="gemLocal">用本机记录</button></div>
+<input hidden type="file" id="gemFile" accept=".zip,application/zip">
+<p id="gemInfo" role="status"></p>
+<div id="gemResults" hidden>
+<input type="search" id="gemSearch" aria-label="筛选记忆" placeholder="按标题或关键词搜索">
+<div id="gemChoices"></div>
+<small id="gemCount"></small>
+<h3>带走偏好和项目</h3>
+<p>勾选记录，保留值得长期记住的事实，再复制到 Gemini「将记忆导入 Gemini → 将回答粘贴到此处」。更改勾选会重建下方文字。</p>
+<textarea id="gemText" aria-label="可编辑记忆" placeholder="勾选后可在这里编辑，删除敏感或过时内容"></textarea>
+<button class="primary full" id="gemCopy">复制记忆文字</button>
+<hr><h3>保留所选原文</h3>
+<p>TXT 包含勾选的原始内容，不含上方编辑。在 Gemini 普通聊天里添加文件作参考，无法恢复历史会话列表。</p>
+<button id="gemDownload" class="full">下载所选原文 TXT</button>
+</div>
+<button class="full" id="gemReturn">返回迁移中心</button>
 </section>
 <section id="zipUnlock" hidden>
 <label for="zipPassword">输入备份时使用的解密口令</label>

@@ -441,4 +441,101 @@ handle('downloadChats',async()=>{
   await archive([['conversations.json',JSON.stringify(conversations)],['shiji-originals.json',JSON.stringify(originals)],['coverage.json',JSON.stringify(report)],['chat.html',html],['README.txt','拾记生成的非官方文本档案。原始字段在 shiji-originals.json，检查缺口请看 coverage.json。conversations.json 为转换视图，节点编号和部分父子关系由拾记生成。chat.html 可离线阅读。第三方平台未必接受。']],'chats');
 });
 
+// Read local Shiji backups without importing, synchronizing, or deduplicating them.
+let gemRows=[],gemRequest=0;
+function gemClear(){
+  gemRequest++;gemRows=[];
+  $('gemResults').hidden=true;$('gemChoices').replaceChildren();
+  for(const id of ['gemSearch','gemText','gemFile'])$(id).value='';
+  $('gemInfo').textContent='';
+}
+$('panel').addEventListener('close',gemClear);
+handle('gemStart',()=>{gemClear();panel('gemini','带到 Gemini')});
+handle('gemReturn',()=>{gemClear();start(true)});
+handle('gemZip',()=>{$('gemFile').value='';$('gemFile').click()});
+handle('gemLocal',()=>{gemClear();showGemRows(records,'本机记录')});
+function showGemRows(rows,label){
+  if(!rows.length)problem('没有可用文字');
+  gemRows=rows.map(r=>({title:r.title,kind:r.kind,text:r.text,checked:false}));
+  $('gemInfo').textContent=label+' · '+rows.length+' 项。仅在本机读取，不会导入或上传。';
+  $('gemResults').hidden=false;gemList();gemPreview();
+}
+function gemList(){
+  const q=$('gemSearch').value.toLowerCase().trim();
+  $('gemChoices').replaceChildren();
+  for(const r of gemRows){
+    if(q&&!r.title.toLowerCase().includes(q)&&!r.text.toLowerCase().includes(q))continue;
+    const label=node('label','','choice row'),box=node('input');box.type='checkbox';box.checked=r.checked;
+    box.onchange=()=>{r.checked=box.checked;gemPreview()};
+    label.append(box,node('span',r.kind+' · '+r.title));$('gemChoices').append(label);
+  }
+}
+$('gemSearch').oninput=gemList;
+function gemPreview(){
+  const selected=gemRows.filter(r=>r.checked);
+  $('gemCount').textContent='已选 '+selected.length+' 项（包括筛选隐藏项）';
+  $('gemText').value=selected.map(r=>'【'+r.kind+'】'+r.title+'\n'+r.text).join('\n\n');
+  $('gemDownload').disabled=!selected.length;
+}
+handle('gemCopy',async()=>{
+  const value=$('gemText').value;
+  if(!value.trim())problem('请勾选资料或输入要带走的记忆');
+  try{await navigator.clipboard.writeText(value);toast('已复制，请粘贴到 Gemini 上方的记忆文本框')}
+  catch{$('gemText').focus();$('gemText').select();toast('请长按并复制已选文字')}
+});
+handle('gemDownload',()=>{
+  const selected=gemRows.filter(r=>r.checked);
+  if(!selected.length||!confirm('下载 '+selected.length+' 项原文？文件未加密，包含勾选记录的完整文字。'))return;
+  const text=selected.map(r=>r.title+'\n\n'+r.text).join('\n\n────────\n\n');
+  const a=node('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}));
+  a.download='gemini-reference.txt';document.body.append(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+});
+$('gemFile').onchange=async()=>{
+  const file=$('gemFile').files[0];if(!file)return;
+  gemClear();const request=gemRequest;
+  $('gemInfo').textContent='正在本机检查 ZIP…';
+  try{
+    const reader=new zip.ZipReader(new zip.BlobReader(file),{useWebWorkers:false});
+    try{
+      const targets=[];let count=0;
+      for await(const e of reader.getEntriesGenerator()){
+        if(++count>30000)problem('压缩包文件过多');
+        if(!e.directory&&['memories.json','shiji-originals.json','archive.shiji'].includes(e.filename))targets.push(e);
+      }
+      if(targets.length!==1)problem('未识别为拾记明文 ZIP。其他来源的包请用原服务的导入入口。');
+      const entry=targets[0];
+      if(entry.filename==='archive.shiji')problem('这是拾记加密备份，请先在「导入记忆」解密恢复，再点「用本机记录」。');
+      if(entry.encrypted||entry.uncompressedSize>MAX)problem('请选择明文包，单个目标文件不能超过 64 MiB');
+      let total=0;const chunks=[];
+      await entry.getData(new WritableStream({write(chunk){
+        total+=chunk.byteLength;if(total>MAX)problem('展开内容超过 64 MiB');chunks.push(chunk);
+      }}),{checkSignature:true,useWebWorkers:false});
+      const data=JSON.parse(await new Blob(chunks).text());
+      if(request!==gemRequest)return;
+      if(entry.filename==='memories.json'){
+        if(data.format!=='shiji-portable-v1'||!Array.isArray(data.records)||data.records.length>MAX_RECORDS)problem('无法识别通用资料包');
+        const rows=data.records.map(r=>{
+          if(!str(r?.title)||typeof r.text!=='string'||!kinds.includes(r.kind))problem('资料包记录格式异常');
+          return r;
+        });
+        showGemRows(rows,'拾记通用资料包 · memories.json');
+      }else{
+        if(!Array.isArray(data)||data.length>MAX_RECORDS)problem('对话格式或数量不支持');
+        const rows=data.map(c=>{
+          if(!str(c?.title)||!Array.isArray(c.messages))problem('对话字段缺失');
+          const text=c.messages.map(m=>{
+            if(!['assistant','user'].includes(m?.role)||typeof m.text!=='string')problem('消息格式异常');
+            return (m.role==='user'?'我':'AI')+(str(m.timestamp)?' · '+m.timestamp:'')+'\n'+m.text;
+          }).join('\n\n');
+          return {title:c.title,kind:'对话',text};
+        });
+        showGemRows(rows,'拾记对话包 · shiji-originals.json');
+      }
+    }finally{await reader.close()}
+  }catch(e){
+    if(request===gemRequest)$('gemInfo').textContent=e.name==='Error'?e.message:'文件读取失败，请重新下载或改用本机记录。';
+  }
+};
+
 })();

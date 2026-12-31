@@ -35,6 +35,11 @@ let b;
  console.log('Direct JSON and TXT verified');
  const dl=p.waitForEvent('download');await p.click('#downloadChats');
  const path=await (await dl).path();
+ await p.click('#gemStart');await p.setInputFiles('#gemFile',path);
+ await p.waitForSelector('#gemResults');await p.check('#gemChoices input');
+ const extracted=await p.inputValue('#gemText');
+ for(const m of messages)assert(extracted.includes(m.text));
+ console.log('Gemini local reader preserved all turns');
  const result=require('node:child_process').execFileSync('python3',['-c',`import sys,zipfile,json
 z=zipfile.ZipFile(sys.argv[1])
 r=json.loads(z.read('coverage.json'))
