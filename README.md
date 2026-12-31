@@ -55,3 +55,6 @@ node --use-env-proxy send.mjs "本次讨论" < permitted-note.txt
 
 ## V5 固定连接码
 在登录页直接输入固定 6 位数字，继续使用原口令。临时码仍可用。所有 6 位码共用每 15 分钟窗口 10 次尝试额度。长码仍可用于恢复。首次部署本功能时执行 login.sql，确认已有设备同步过收件密钥。setup-login.mjs 仅用于此实例，使用注册的公钥加密设备凭据，将固定数字和部署变量分开保存。LOGIN_BOX 和 LOGIN_HASH 作为 Worker 密钥部署。不要公开这些文件。更换收件密钥时需重新配置固定码。
+
+## V6 MCP
+使用见「连接新AI.md」。迁移既有实例需在原 D1 执行 mcp.sql，沿用原有绑定。node build.mjs 打包 mcp.js 和 worker.mjs。不要把设备、投递、读取或登录密钥提交到 Git。测试 tests/mcp.cjs 需要 @modelcontextprotocol/sdk 1.32.3、Playwright 和 Chromium。覆盖授权码与 PKCE、会话权限、工具调用、撤销和版本同步。MCP 客户端使用 90 天不可刷新的令牌。过期连接在下次创建时清理。OAuth 仅接受 ChatGPT 标准回调和公开客户端。自定义域名迁移须同步修改用户文档并重新配置客户端。

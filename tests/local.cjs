@@ -6,6 +6,7 @@ crypto.subtle.timingSafeEqual=cryptoNode.timingSafeEqual;
 db.exec(fs.readFileSync('grants.sql','utf8'));
 db.exec(fs.readFileSync('pair.sql','utf8'));
 db.exec(fs.readFileSync('login.sql','utf8'));
+db.exec(fs.readFileSync('mcp.sql','utf8'));
 const tmp=fs.mkdtempSync(require('node:os').tmpdir()+'/reader-');
 process.env.SHIJI_READER=tmp+'/key';
 require('node:child_process').execFileSync(process.execPath,['init-reader.mjs',tmp+'/key',tmp+'/pub']);
@@ -22,7 +23,7 @@ const server=http.createServer(async(req,res)=>{
   try{
     if(req.url==='/reader.html'){res.writeHead(200,{'Content-Type':'text/html;charset=utf-8'});res.end(fs.readFileSync('reader.html'));return}
     const worker=(await import('../bundle.mjs')).default;
-    const r=await worker.fetch(new Request('http://localhost'+req.url,{method:req.method,headers:req.headers,body:data.length?Buffer.concat(data):undefined}),env);
+    const r=await worker.fetch(new Request('http://'+req.headers.host+req.url,{method:req.method,headers:req.headers,body:data.length?Buffer.concat(data):undefined}),env);
     res.writeHead(r.status,Object.fromEntries(r.headers));res.end(Buffer.from(await r.arrayBuffer()));
   }catch(e){console.error(e);res.writeHead(500);res.end()}
 });

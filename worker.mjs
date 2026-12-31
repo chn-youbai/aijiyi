@@ -46,6 +46,7 @@ async function api(req,env,url){
   const expected=Uint8Array.from(hash.match(/../g),h=>parseInt(h,16));
   if(!crypto.subtle.timingSafeEqual(digest,expected)) return json({},401);
   const db=env.DB;
+  if(url.pathname==='/api/links')return manageLinks(req,db);
   if(url.pathname==='/api/pair-create'){
     const {device}=await req.json();
     if(typeof device!=='string'||!/^[a-zA-Z0-9+/=]{104}$/.test(device))return json({},400);
@@ -134,6 +135,10 @@ async function api(req,env,url){
 }
 export default {async fetch(req,env){
   const url=new URL(req.url);
+  try{
+    if(url.pathname==='/mcp')return await mcp(req,url,env.DB);
+    if(url.pathname.startsWith('/oauth/')||url.pathname.startsWith('/.well-known/'))return await oauth(req,url,env.DB);
+  }catch{return json({error:'invalid_request'},400)}
   if(url.pathname.startsWith('/api/')){
     try{return await api(req,env,url)}catch{return json({},503)}
   }

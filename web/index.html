@@ -61,9 +61,32 @@
 <section id="transfer" hidden>
 <p>勾选这次允许带走的内容。复制后，粘贴到新工作区的对话中。长期偏好可单独放入自定义指令。</p>
 <input id="find" type="search" placeholder="筛选记录" aria-label="筛选记录"><div id="choices"></div>
-<div class="foot"><small id="chars"></small><textarea readonly id="preview" placeholder="尚未选择记录" aria-label="交接预览"></textarea><button class="primary full" id="copy">复制交接内容</button><button class="full" id="grant" disabled>授权 AI 读取所选内容 · 15 分钟</button></div>
+<div class="foot"><small id="chars"></small><textarea readonly id="preview" placeholder="尚未选择记录" aria-label="交接预览"></textarea><button class="primary full" id="copy">复制交接内容</button><button class="full" id="longLink" disabled>连接 AI · 90 天</button><button class="full" id="grant" disabled>授权 AI 读取所选内容 · 15 分钟</button></div>
+</section>
+<section id="setupAI" hidden>
+<p id="selectionSummary"></p>
+<label>连接名称<input id="linkName" maxlength="50" placeholder="例如：个人 ChatGPT"></label>
+<label class="row"><input id="canWrite" type="checkbox">允许追加摘要到收件箱</label>
+<p>90 天内，AI 可读取所选记录和它们之后的修改。新记录不会自动分享。同步时手机更新加密副本，调用时你的 Cloudflare 服务会在内存中解密副本并把结果交给 AI。主档案口令留在设备上。</p>
+<p>请确认工作区允许使用这些资料。你可随时撤销，已被读取的内容无法收回。</p>
+<button class="primary full" id="createLink">确认并生成连接</button>
+</section>
+<section id="pairAI" hidden>
+<p>将下方地址填到 AI 客户端的远程 MCP 服务设置。</p>
+<input readonly aria-label="MCP 服务地址" id="serviceUrl">
+<h3>ChatGPT · OAuth</h3>
+<p>选择 OAuth 自动注册，跳转至拾记授权页后输入下方一次性授权串。10 分钟内有效，只在此页面显示。不要发到聊天里。</p>
+<input readonly aria-label="一次性授权串" id="claimCode" type="password">
+<button class="primary full" id="copyClaim">复制一次性授权串</button>
+<details><summary>其他客户端 · Bearer 令牌</summary>
+<p>仅用于支持自定义请求头的可信客户端。与上方授权共享权限。请保存到客户端密钥设置。</p>
+<input readonly type="password" id="bearerCode" aria-label="令牌"><button class="full" id="copyBearer">复制令牌</button></details>
+<small>关闭后如需重新配对，请撤销并重新创建。</small>
 </section>
 <section id="prefs" hidden>
+<h3>AI 长期连接</h3>
+<small>在「带到新对话」中选择资料，点「连接 AI」。授权按记录更新，每个连接独立管理。</small>
+<div id="connections"></div><hr>
 <h3>连接新设备</h3>
 <button id="makePin" class="full primary">显示 6 位临时码</button>
 <div id="pinBox" hidden><output id="digits" aria-live="polite"></output><small>5 分钟内有效，仅可使用一次。重新生成会替换旧码。</small></div>
