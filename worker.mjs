@@ -9,12 +9,33 @@ const json=(body,status=200)=>Response.json(body,{status,headers});
 async function api(req,env,url){
   const token=(req.headers.get('Authorization')||'').match(/^Bearer ([a-f0-9]{48})$/)?.[1];
   const sending=url.pathname==='/api/send'||url.pathname==='/api/public-key';
-  const hash=sending?env.SEND_HASH:env.ACCESS_HASH;
+  const hash=url.pathname==='/api/recall'?env.READ_HASH:sending?env.SEND_HASH:env.ACCESS_HASH;
   if(!token||!hash) return json({},401);
   const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token));
   const expected=Uint8Array.from(hash.match(/../g),h=>parseInt(h,16));
   if(!crypto.subtle.timingSafeEqual(digest,expected)) return json({},401);
   const db=env.DB;
+  if(url.pathname==='/api/recall'||url.pathname==='/api/grant'){
+    const now=Date.now();
+    if(req.method==='GET'){
+      await db.prepare('DELETE FROM ai_share WHERE expires<=?').bind(now).run();
+      const row=await db.prepare('SELECT box,expires FROM ai_share WHERE expires>?').bind(now).first();
+      if(url.pathname==='/api/recall')return json(row||{});
+      return json({pub:JSON.parse(env.READER_PUBLIC),now,expires:row?.expires||0});
+    }
+    if(url.pathname!=='/api/grant'||req.method!=='POST')return json({},405);
+    const n=Number(req.headers.get('Content-Length'));
+    if(!n||n>1000000||req.headers.get('Content-Type')!=='application/json')return json({},400);
+    const {box,expires,revoke}=await req.json();
+    if(revoke===true){
+      await db.prepare('DELETE FROM ai_share WHERE slot=1').run();
+    }else{
+      if(typeof box!=='string'||box.length<550||box.length>980000||!Number.isSafeInteger(expires)||expires<=now||expires>now+900000)return json({},400);
+      await db.prepare('INSERT OR REPLACE INTO ai_share VALUES (1,?,?)').bind(expires,box).run();
+    }
+    return json({ok:true});
+  }
+
   if(url.pathname==='/api/public-key'){
     const row=await db.prepare("SELECT box FROM delivery WHERE id='keys'").first();
     return json({pub:row?JSON.parse(row.box).pub:null});

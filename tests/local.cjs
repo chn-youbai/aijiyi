@@ -3,7 +3,12 @@ const {DatabaseSync}=require('node:sqlite'), http=require('node:http'),fs=requir
 const db=new DatabaseSync(':memory:');db.exec(fs.readFileSync('schema.sql','utf8'));
 db.exec(fs.readFileSync('inbox.sql','utf8'));
 crypto.subtle.timingSafeEqual=cryptoNode.timingSafeEqual;
-const env={SEND_HASH:cryptoNode.createHash('sha256').update('b'.repeat(48)).digest('hex'),ACCESS_HASH:cryptoNode.createHash('sha256').update('a'.repeat(48)).digest('hex'),DB:{
+db.exec(fs.readFileSync('grants.sql','utf8'));
+const tmp=fs.mkdtempSync(require('node:os').tmpdir()+'/reader-');
+process.env.SHIJI_READER=tmp+'/key';
+require('node:child_process').execFileSync(process.execPath,['init-reader.mjs',tmp+'/key',tmp+'/pub']);
+const reader=JSON.parse(fs.readFileSync(tmp+'/pub'));
+const env={READ_HASH:reader.hash,READER_PUBLIC:JSON.stringify(reader.pub),SEND_HASH:cryptoNode.createHash('sha256').update('b'.repeat(48)).digest('hex'),ACCESS_HASH:cryptoNode.createHash('sha256').update('a'.repeat(48)).digest('hex'),DB:{
   prepare(sql){
     const stmt=db.prepare(sql);
     let params=[];

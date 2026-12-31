@@ -61,9 +61,13 @@
 <section id="transfer" hidden>
 <p>勾选这次允许带走的内容。复制后，粘贴到新工作区的对话中。长期偏好可单独放入自定义指令。</p>
 <input id="find" type="search" placeholder="筛选记录" aria-label="筛选记录"><div id="choices"></div>
-<div class="foot"><small id="chars"></small><textarea readonly id="preview" placeholder="尚未选择记录" aria-label="交接预览"></textarea><button class="primary full" id="copy">复制交接内容</button></div>
+<div class="foot"><small id="chars"></small><textarea readonly id="preview" placeholder="尚未选择记录" aria-label="交接预览"></textarea><button class="primary full" id="copy">复制交接内容</button><button class="full" id="grant" disabled>授权 AI 读取所选内容 · 15 分钟</button></div>
 </section>
 <section id="prefs" hidden>
+<h3>AI 读取授权</h3>
+<p id="grantStatus"></p>
+<button class="full danger" id="revoke">撤销读取授权</button>
+<small>仅限授权时所选的副本。撤销阻止后续下载，无法收回此前已下载的资料。编辑或删除原文不会改变已授权的副本。</small><hr>
 <label class="row"><input id="auto" type="checkbox">保存和解锁时自动同步密文</label>
 <p>关闭后仍可点「立即同步」。另一台设备请用同一连接码和口令。同步时也会接收 AI 投递，每次最多 10 条。同步会传播删除，请另存备份。</p>
 <hr><h3>加密文件</h3>
