@@ -1,0 +1,19 @@
+拾记单向投递 · Node.js 24
+
+用途
+仅投递用户授权归档且你当前可见的文字。不要抓取其他对话，不要传入密码、连接码、凭据或无权外带的资料。脚本不会监听 ChatGPT。要自动执行，Dot 必须支持运行脚本、读取用户授权的内容、访问网络和设置触发条件。
+
+设置
+在可信的脚本运行环境中放置 send.mjs。将 AI 投递码保存为密钥变量 SHIJI_SEND_TOKEN，值仅填原始 48 位投递码。或将 send-code.txt 私密存放在 send.mjs 同一目录。两者只用一项，变量优先。不在聊天、源代码、日志或共享仓库里填写密钥。保持 SHIJI_URL 未设置，使用脚本内的拾记网址。
+
+自检
+node --use-env-proxy send.mjs --check
+预期输出“投递就绪”。只验证公钥接口，不写入任何记录。
+
+投递
+从标准输入传入已获准保存的 UTF-8 正文。例子如下。
+node --use-env-proxy send.mjs "项目进展" < note.txt
+每条最多 440 KB。输出 ok 为 true 和记录 id 代表已入队。不要重复发送同一条。超时后先核对是否收到。手机解锁并同步后可见。没有回执时不要声称已保存。
+
+接口
+GET /api/public-key 和 POST /api/send 使用投递码，脚本自动添加 Bearer 请求头并在发送前加密。禁止往 /api/send 直接发送明文。不要用设备接口 /api/header、/api/put、/api/pull 验证投递码，也不要用 /api/recall。投递码不能读取或修改已有档案。

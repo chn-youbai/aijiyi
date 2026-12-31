@@ -1,10 +1,16 @@
 import {readFileSync} from 'node:fs';
-const token=readFileSync(process.env.SHIJI_CODE_FILE||'../send-code.txt','utf8').trim();
+import {existsSync} from 'node:fs';
+const sibling=new URL('./send-code.txt',import.meta.url);
+const file=process.env.SHIJI_CODE_FILE||(existsSync(sibling)?sibling:new URL('../send-code.txt',import.meta.url));
+const token=(process.env.SHIJI_SEND_TOKEN||(existsSync(file)?readFileSync(file,'utf8'):'')).trim().replace(/^Bearer +/i,'').trim();
+if(!/^[0-9a-f]{48}$/.test(token)){console.error('请将 48 位 AI 投递码存入 SHIJI_SEND_TOKEN 或 send-code.txt。');process.exit(1)}
 const call=async(path,data)=>{
   const res=await fetch((process.env.SHIJI_URL||'https://shiji-ea0cd6cd.cenjing.workers.dev')+'/api/'+path,{
     method:data?'POST':'GET',redirect:'error',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:data&&JSON.stringify(data)
   });
-  if(!res.ok)throw Error('投递失败 '+res.status);
+  if(res.status===401)throw Error('401 /api/'+path+'：请确认使用 send-code.txt 的 AI 投递码，检查 SHIJI_SEND_TOKEN 是否覆盖了文件。设备码、六位码和读取凭据均不可用。');
+  if(res.status===409)throw Error('收件队列可能已满，请先在拾记同步。');
+  if(!res.ok)throw Error('投递失败 /api/'+path+' '+res.status);
   return res.json();
 };
 const {pub}=await call('public-key');
