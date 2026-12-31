@@ -4,6 +4,7 @@ const db=new DatabaseSync(':memory:');db.exec(fs.readFileSync('schema.sql','utf8
 db.exec(fs.readFileSync('inbox.sql','utf8'));
 crypto.subtle.timingSafeEqual=cryptoNode.timingSafeEqual;
 db.exec(fs.readFileSync('grants.sql','utf8'));
+db.exec(fs.readFileSync('pair.sql','utf8'));
 const tmp=fs.mkdtempSync(require('node:os').tmpdir()+'/reader-');
 process.env.SHIJI_READER=tmp+'/key';
 require('node:child_process').execFileSync(process.execPath,['init-reader.mjs',tmp+'/key',tmp+'/pub']);

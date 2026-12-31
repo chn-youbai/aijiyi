@@ -48,3 +48,7 @@ node --use-env-proxy send.mjs "本次讨论" < permitted-note.txt
 现有部署已配对本任务的客户端，私钥不在源码包内。若迁移客户端且原密钥不可用，先撤销旧授权，再在新客户端的私有目录通过 node init-reader.mjs ../reader-private.json ../reader-public.json 生成新密钥。执行 grants.sql，将公开文件中的 hash 配成 Worker 密钥 READ_HASH，将 pub 对象序列化为 JSON 文本配成 READER_PUBLIC。新站点需要对应调整 read.mjs 的地址和校验。保留原设备和投递绑定。切勿将私钥贴进对话或提交到 Git。
 
 从项目目录运行 node --use-env-proxy read.mjs --check 检查授权。用 node --use-env-proxy read.mjs 关键词 读取匹配的历史资料。SHIJI_READER 可指定私钥文件位置。新的对话需要能使用配对客户端，网页自身不会访问 ChatGPT 历史。
+
+## V4 手机配对
+
+升级时在原 D1 执行 pair.sql。已解锁的手机进入「同步与备份」，点击「显示 6 位连接码」。新机在 5 分钟内输入显示的数字，再用原口令解密。连接码一次有效，最多尝试 5 次，生成新码后旧码失效。隐藏按钮只遮挡显示。保管好原始长码，用于全部设备丢失时恢复。输入框旁可切换明文显示。

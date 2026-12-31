@@ -23,9 +23,9 @@
 </div>
 <div class="card" id="pair">
 <label for="code">设备连接码</label>
-<input id="code" autocomplete="off" type="password" maxlength="60" placeholder="从连接码文件复制 48 位字符">
+<input id="code" autocomplete="off" inputmode="numeric" type="password" maxlength="60" placeholder="输入 6 位数字">
 <button class="primary full" id="connect">连接我的档案</button>
-<small>首次使用和更换设备时需要连接码。请先添加到主屏幕，再从图标打开，避免切换到不同的存储空间。</small>
+<small>在已解锁设备的「同步与备份」中点「显示 6 位连接码」。也可粘贴原来的完整连接码恢复。</small>
 </div>
 <form id="open" class="card" hidden>
 <label for="pass" id="passLabel">解密口令</label>
@@ -64,12 +64,16 @@
 <div class="foot"><small id="chars"></small><textarea readonly id="preview" placeholder="尚未选择记录" aria-label="交接预览"></textarea><button class="primary full" id="copy">复制交接内容</button><button class="full" id="grant" disabled>授权 AI 读取所选内容 · 15 分钟</button></div>
 </section>
 <section id="prefs" hidden>
+<h3>连接新设备</h3>
+<button id="makePin" class="full primary">显示 6 位连接码</button>
+<div id="pinBox" hidden><output id="digits" aria-live="polite"></output><small>5 分钟内有效，仅可使用一次。重新生成会替换旧码。</small></div>
+<hr>
 <h3>AI 读取授权</h3>
 <p id="grantStatus"></p>
 <button class="full danger" id="revoke">撤销读取授权</button>
 <small>仅限授权时所选的副本。撤销阻止后续下载，无法收回此前已下载的资料。编辑或删除原文不会改变已授权的副本。</small><hr>
 <label class="row"><input id="auto" type="checkbox">保存和解锁时自动同步密文</label>
-<p>关闭后仍可点「立即同步」。另一台设备请用同一连接码和口令。同步时也会接收 AI 投递，每次最多 10 条。同步会传播删除，请另存备份。</p>
+<p>关闭后仍可点「立即同步」。新设备连接后仍用原口令解密。同步时也会接收 AI 投递，每次最多 10 条。同步会传播删除，请另存备份。</p>
 <hr><h3>加密文件</h3>
 <p>备份包含本机全部已保存记录，不含连接码。保存到 iCloud 云盘或手机文件夹，恢复时需原口令。</p>
 <button class="primary full" id="download">下载加密备份</button>
@@ -78,7 +82,7 @@
 </section>
 <section id="guide" hidden>
 <h3>01　两台手机，一份档案</h3>
-<p>iPhone 用 Safari 分享菜单中的「添加到主屏幕」。安卓用 Chrome 菜单中的「安装应用」或「添加到主屏幕」。从图标进入，输入连接码。第一台创建口令，第二台用同一口令解锁。</p>
+<p>iPhone 用 Safari 分享菜单中的「添加到主屏幕」。安卓用 Chrome 菜单中的「安装应用」或「添加到主屏幕」。第一台可粘贴原始连接码。新设备用已解锁设备「同步与备份」中显示的 6 位码连接，再用原口令解锁。</p>
 <h3>02　留住对话</h3>
 <p>回到 ChatGPT，长按消息复制文字，再到这里点「收录对话」。保留原文需要逐段复制，也能导入 UTF-8 的 TXT 或 Markdown。分享链接不含正文，请勿为存档创建公开链接。</p>
 <p>长聊天可以点「复制整理提示词」，在原对话发送，再把你核对过的回答存回来。摘要会遗漏细节。偏好、项目和工具清单可单独分类。</p>

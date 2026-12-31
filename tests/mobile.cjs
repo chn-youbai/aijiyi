@@ -13,8 +13,8 @@ async function phone(ios){
   return p;
 }
 const pass='this is test passphrase 3488';
-async function pair(p,first){
-  await p.fill('#code','a'.repeat(48));await p.click('#connect');
+async function pair(p,first,code='a'.repeat(48)){
+  await p.fill('#code',code);await p.click('#connect');
   await p.fill('#pass',pass);if(first)await p.fill('#confirmPass',pass);
   await p.click('#enter');await ready(p);
 }
@@ -33,7 +33,13 @@ let base;
   await pair(a,true);console.log('iOS engine created');
   await add(a,'示例：对话偏好','秘密内容 A <b>原文</b>\n回答时先列出行动建议。');
   assert.equal(db.prepare('SELECT count(*) c FROM vault').get().c,2);
-  await pair(b,false);assert.equal(await b.locator('.entry').count(),1);
+  await a.click('#settings');await a.click('#makePin');await a.waitForSelector('#digits');
+  const pin=await a.innerText('#digits');assert.match(pin,/^\d{6}$/);
+  await a.click('#makePin');await a.click('#close');
+  await b.click('#codeShow');assert.equal(await b.getAttribute('#code','type'),'text');await b.click('#codeShow');
+  await pair(b,false,pin);
+  assert.equal((await fetch(base+'/api/pair-use',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pin})})).status,401);
+  console.log('PIN paired, reuse rejected');assert.equal(await b.locator('.entry').count(),1);
   await b.screenshot({path:require('node:os').tmpdir()+'/shiji-android.png'});
   await b.fill('#query','没有匹配');assert.equal(await b.locator('.entry').count(),0);
   await b.fill('#query','秘密');assert.equal(await b.locator('.entry').count(),1);

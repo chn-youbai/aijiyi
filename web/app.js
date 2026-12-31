@@ -90,13 +90,13 @@ async function commit(next){
   state=next;
 }
 async function api(path,body){
-  const headers={Authorization:'Bearer '+token};
+  const headers=path==='pair-use'?{}:{Authorization:'Bearer '+token};
   if(body)headers['Content-Type']='application/json';
   const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),18000);
   try{
     const r=await fetch('/api/'+path,{method:body?'POST':'GET',headers,body:body&&JSON.stringify(body),cache:'no-store',signal:ctrl.signal,credentials:'omit'});
     if(r.status===409)return null;
-    if(r.status===401)problem('连接码无效，请核对文件');
+    if(r.status===401)problem('连接码无效或已过期，请重新生成');
     if(!r.ok)problem('服务暂不可用，请稍后再试');
     return await r.json();
   }catch(e){if(e.name==='Error')throw e;problem('无法连接，请检查网络后重试')}
@@ -114,10 +114,17 @@ function passwordPage(){
   $('enter').textContent=header?'解锁':'创建并进入';
 }
 handle('back',()=>location.reload());
+let pairedDevice;
 handle('connect',async()=>{
   token=$('code').value.trim().toLowerCase();
-  if(!/^[0-9a-f]{48}$/.test(token))problem('请粘贴文件内完整的 48 位连接码');
-  header=(await api('header')).box;
+  if(/^\d{6}$/.test(token)){
+    const r=await api('pair-use',{pin:token});
+    if(!r.head||!r.sealed)problem('配对失败，请重试');
+    header=r.head;pairedDevice=r.sealed;token='';
+  }else{
+    if(!/^[0-9a-f]{48}$/.test(token))problem('请输入 6 位数字，或粘贴原始连接码');
+    header=(await api('header')).box;
+  }
   $('code').value='';passwordPage();
 });
 $('open').onsubmit=e=>{e.preventDefault();$('enter').click()};
@@ -135,6 +142,7 @@ handle('enter',async()=>{
       if(!await api('put',{id:'header',version:uid(),box,prev:''}))problem('已在其他设备创建，请刷新后用同一口令');
       header=box;
     }else key=await unlock(pass,header);
+    if(pairedDevice)token=await unseal(key,'device',pairedDevice);
     if(!state)await commit({head:header,device:await seal(key,'device',token),items:[],cursor:0,auto:$('initialAuto').checked});
     token=await unseal(key,'device',state.device);
     await refresh();
@@ -441,3 +449,30 @@ handle('grant',async()=>{
   await api('grant',{expires,box:JSON.stringify({wrapped,body})});
   closePanel();toast('已授权至 '+new Date(expires).toLocaleTimeString()+'，可在同步与备份中撤销');
 });
+
+let pinTimer;
+function hidePin(){
+  if(!$('digits'))return;
+  clearTimeout(pinTimer);
+  $('digits').textContent='';$('pinBox').hidden=true;
+  $('makePin').textContent='显示 6 位连接码';
+}
+handle('makePin',async()=>{
+  if(!$('pinBox').hidden){hidePin();return}
+  const {pin}=await api('pair-create',{device:state.device});
+  if(!$('panel').open||$('prefs').hidden||document.hidden)return;
+  $('digits').textContent=pin;$('pinBox').hidden=false;
+  $('makePin').textContent='隐藏连接码';
+  pinTimer=setTimeout(hidePin,300000);
+});
+$('panel').addEventListener('close',hidePin);
+for(const id of ['code','pass','confirmPass','oldPass']){
+  const input=$(id),btn=node('button','显示','reveal'),wrap=node('div','','row secret');
+  btn.type='button';btn.id=id+'Show';input.replaceWith(wrap);wrap.append(input,btn);
+  const reset=()=>{input.type='password';btn.textContent='显示'};
+  btn.onclick=()=>{if(input.type==='password'){input.type='text';btn.textContent='隐藏'}else reset()};
+  input.addEventListener('change',()=>{if(!input.value)reset()});
+  $('panel').addEventListener('close',reset);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)reset()});
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)hidePin()});

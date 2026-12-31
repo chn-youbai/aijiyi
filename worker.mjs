@@ -6,7 +6,26 @@ const headers = {
   'Permissions-Policy':'camera=(),microphone=(),geolocation=()'
 };
 const json=(body,status=200)=>Response.json(body,{status,headers});
+async function pinHash(pin){
+  const d=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(pin));
+  return Array.from(new Uint8Array(d),n=>n.toString(16).padStart(2,'0')).join('');
+}
 async function api(req,env,url){
+  if(url.pathname==='/api/pair-use'||url.pathname==='/api/pair-create'){
+    const n=Number(req.headers.get('Content-Length'));
+    if(req.method!=='POST'||req.headers.get('Content-Type')!=='application/json'||!n||n>500)return json({},400);
+    if(url.pathname==='/api/pair-use'){
+      const {pin}=await req.json();
+      if(typeof pin!=='string'||!/^\d{6}$/.test(pin))return json({},400);
+      const hash=await pinHash(pin);
+      const row=await env.DB.prepare(`UPDATE pairing SET attempts=CASE WHEN digest=? THEN 0 ELSE attempts-1 END
+        WHERE slot=1 AND attempts>0 AND expires>? RETURNING CASE WHEN digest=? THEN device ELSE NULL END AS sealed`).bind(hash,Date.now(),hash).first();
+      if(!row?.sealed)return json({},401);
+      const head=await env.DB.prepare("SELECT box FROM vault WHERE id='header'").first();
+      return json({sealed:row.sealed,head:head.box});
+    }
+  }
+
   const token=(req.headers.get('Authorization')||'').match(/^Bearer ([a-f0-9]{48})$/)?.[1];
   const sending=url.pathname==='/api/send'||url.pathname==='/api/public-key';
   const hash=url.pathname==='/api/recall'?env.READ_HASH:sending?env.SEND_HASH:env.ACCESS_HASH;
@@ -15,6 +34,16 @@ async function api(req,env,url){
   const expected=Uint8Array.from(hash.match(/../g),h=>parseInt(h,16));
   if(!crypto.subtle.timingSafeEqual(digest,expected)) return json({},401);
   const db=env.DB;
+  if(url.pathname==='/api/pair-create'){
+    const {device}=await req.json();
+    if(typeof device!=='string'||!/^[a-zA-Z0-9+/=]{104}$/.test(device))return json({},400);
+    let value;
+    do{value=crypto.getRandomValues(new Uint32Array(1))[0]}while(value>=4294000000);
+    const pin=String(value%1000000).padStart(6,'0');
+    await db.prepare("INSERT OR REPLACE INTO pairing VALUES(1,?,?,?,5)").bind(await pinHash(pin),device,Date.now()+300000).run();
+    return json({pin});
+  }
+
   if(url.pathname==='/api/recall'||url.pathname==='/api/grant'){
     const now=Date.now();
     if(req.method==='GET'){
