@@ -67,10 +67,20 @@
 <small id="fileStatus" role="status">仅在本机解析文字。确认导入后按同步设置保存。仅导入有权携带的资料。</small>
 </div>
 <div id="toAI" hidden>
-<h3>Dot 对话原文</h3>
+<h3>带到新 ChatGPT 工作区</h3>
 <p>按会话和消息顺序导出。仅含已逐条投递的原文，普通笔记和摘要不计入。请先核对收件箱。</p>
 <button id="checkChats" class="primary full">同步并核对原文</button>
 <p id="coverage" role="status"></p>
+<div id="gptPanel" hidden>
+<p>在新工作区的项目或对话里上传选中的资料。文件只供参考，不会恢复聊天列表和内置记忆。</p>
+<div class="row"><small id="handoffCount"></small><button class="end" id="allHandoff">全选 / 取消</button></div>
+<div id="handoffList"></div>
+<button id="toJSON" class="full primary">下载 conversations.json</button>
+<button id="toText" class="full">下载纯文本 TXT</button>
+<button id="getHandoff" class="full">复制交接提示词</button>
+<textarea id="gptText" readonly hidden aria-label="交接提示词"></textarea>
+<hr><h3>完整本地备份</h3>
+</div>
 <button id="downloadChats" class="full" hidden>下载对话 ZIP · 明文</button>
 <small>拾记生成的转换文件，第三方导入入口可能不接受。</small><hr>
 <h3>加密备份</h3>

@@ -21,6 +21,18 @@ let b;
  assert.match(await send(),/duplicate/);
  await p.click('#migrate');await p.click('#tabOut');await p.click('#checkChats');await p.waitForSelector('#downloadChats');
  assert.match(await p.innerText('#coverage'),/12 条原文/);
+ assert(await p.isDisabled('#toJSON'));
+ await p.click('#allHandoff');assert.match(await p.innerText('#handoffCount'),/12 条原文/);
+ for(const name of ['toJSON','toText']){
+   const event=p.waitForEvent('download');await p.click('#'+name);const download=await event;
+   const raw=fs.readFileSync(await download.path(),'utf8');
+   if(name==='toJSON'){
+     assert.equal(download.suggestedFilename(),'conversations.json');
+     const map=JSON.parse(raw)[0].mapping;
+     assert.deepEqual(Object.values(map).slice(1).map(n=>n.message.content.parts[0]),messages.map(m=>m.text));
+   }else for(const m of messages)assert(raw.includes(m.text));
+ }
+ console.log('Direct JSON and TXT verified');
  const dl=p.waitForEvent('download');await p.click('#downloadChats');
  const path=await (await dl).path();
  const result=require('node:child_process').execFileSync('python3',['-c',`import sys,zipfile,json

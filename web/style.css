@@ -88,3 +88,4 @@ hr{border:0;border-top:1px solid var(--edge);margin:20px 0}
 #review .foot{padding-bottom:0}
 #review .foot button{min-height:40px;margin:3px 0}
 #fromAI .row h3{margin:0}#fromAI hr{margin:12px 0}#fromAI h3{margin-top:6px}.switches{margin-bottom:14px}
+#handoffList{max-height:28dvh;overflow:auto}#gptPanel .full{margin:4px 0}
