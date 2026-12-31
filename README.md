@@ -61,3 +61,7 @@ node --use-env-proxy send.mjs "本次讨论" < permitted-note.txt
 
 ## V7 记忆迁移中心
 参阅[手机迁移指南](记忆迁移指南.md)。V7 不更改数据库或密钥。前端本地解析，离线组件 web/zip-core.js 为 @zip.js/zip.js 2.31.1 的 dist/zip-core.min.js，文件头附带 BSD-3-Clause 许可。构建不依赖在线 CDN。使用 node build.mjs 和 node recovery.mjs 生成 Worker 与独立离线阅读器。迁移测试使用 Node 24、Python 3、Playwright 的 WebKit 和 Chromium，运行 node tests/migration.cjs。另运行 node tests/mobile.cjs 与 node tests/mcp.cjs 验证兼容性。测试使用合成数据，未接入个人历史档案。
+
+## V8 逐条消息迁移
+
+[Dot 原文接入说明](Dot原文同步.md)。提供结构化投递、指定目录增量投递和独立的明文对话导出，保留已有笔记和加密备份。升级所有接收设备到 V8 后再发送原文，旧客户端没有逐条元数据支持。迁移导出沿用 64 MiB 单个 JSON、128 MiB 总文件限制。仅适用于授权的上游能提供真实消息的场景，不会授予任何读取 ChatGPT 账号历史的权限。运行 node tests/transcript.cjs 验证原文、顺序、断档、重放和文件监听。使用模拟数据，不代表第三方导入兼容性。

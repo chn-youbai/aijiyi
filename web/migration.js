@@ -9,6 +9,7 @@ function screen(out){
 }
 function start(out=false){
   session++;batch=[];encrypted=null;
+  $('downloadChats').hidden=true;$('coverage').textContent='';
   screen(out);panel('migration','记忆迁移中心');
 }
 $('panel').addEventListener('close',()=>{
@@ -111,6 +112,7 @@ function parseJSON(data,rows,source){
   if(data?.format==='shiji-portable-v1'){
     if(!Array.isArray(data.records))problem('拾记资料包不完整');
     for(const r of data.records){
+      if(r?.turn&&validTurn(r.turn)&&typeof r.text==='string'){rows.push(r);continue}
       if(!str(r?.text).trim()||!kinds.includes(r.kind)||!str(r.title))problem('资料包记录格式异常');
       add(rows,r.text,r.title,r.space,r.time,r.kind);
     }
@@ -212,7 +214,7 @@ handle('openArchive',async()=>{
   if(s===session){$('zipPassword').value='';review(rows,'拾记加密备份')}
 });
 function signature(r){
-  return JSON.stringify([r.kind,r.title,r.space,r.text.trim().replace(/\r\n?/g,'\n')]);
+  return JSON.stringify([r.kind,r.title,r.space,r.turn,r.text.trim().replace(/\r\n?/g,'\n')]);
 }
 function dedup(rows){
   const seen=new Set(records.map(signature));
@@ -226,7 +228,7 @@ function review(rows,source,exporting=false){
   if(!rows.length)problem('没有可用文字，请检查来源格式或先收录记录');
   mode=exporting?'export':'import';
   const unique=exporting?rows:dedup(rows);
-  batch=unique.map(({kind,title,text,space,time})=>({kind,title,text,space,time,checked:!exporting}));
+  batch=unique.map(({kind,title,text,space,time,turn})=>({kind,title,text,space,time,turn,checked:!exporting}));
   $('originNote').textContent=exporting?'只勾选允许带走的记录，导出内容没有加密。':source+'。提取 '+rows.length+' 条，已跳过 '+(rows.length-batch.length)+' 条重复记录。点击摘要查看全文。';
   displayLimit=30;$('commitImports').textContent=exporting?'导出所选明文 ZIP':'确认导入';
   redraw();panel('review',exporting?'选择导出内容':'预览导入');
@@ -305,4 +307,83 @@ handle('commitImports',async()=>{
   closePanel();filter='全部';$('query').value='';render();toast('已在本机保存 '+pending.length+' 条，未覆盖原记录');
   if(state.auto&&pending.length)await sync();
 });
+// Only explicit per-message deliveries enter this export. Notes cannot be reconstructed.
+function transcriptBundle(){
+  const groups=new Map();
+  let missingTimes=0,attachmentCount=0;
+  for(const r of records){
+    if(!r.turn)continue;
+    const t=r.turn;
+    if(!groups.has(t.conversation_id))groups.set(t.conversation_id,[]);
+    groups.get(t.conversation_id).push({...t,text:r.text});
+    if(!t.timestamp)missingTimes++;
+    attachmentCount+=t.attachments.length;
+  }
+  const conversations=[],reports=[],originals=[];
+  for(const [cid,list] of groups){
+    list.sort((a,b)=>a.sequence-b.sequence||String(a.timestamp).localeCompare(String(b.timestamp)));
+    const mapping=Object.create(null),bySource=new Map(),gaps=[],revisions=[],missingParents=[];
+    const root='shiji-root';
+    mapping[root]={id:root,parent:null,message:null,children:[]};
+    let previous=root,expected=1;
+    for(const [i,t] of list.entries()){
+      if(t.sequence>expected)gaps.push([expected,t.sequence-1]);
+      if(t.sequence<expected||bySource.has(t.id))revisions.push(t.sequence);
+      expected=Math.max(expected,t.sequence+1);
+      if(t.parent_id&&!bySource.has(t.parent_id))missingParents.push(t.sequence);
+      const id='msg-'+(i+1),parent=t.parent_id?(bySource.get(t.parent_id)||root):previous;
+      mapping[id]={id,parent,children:[],message:{id,author:{role:t.role,name:null,metadata:{}},
+        create_time:t.timestamp?Date.parse(t.timestamp)/1000:null,update_time:null,
+        content:{content_type:'text',parts:[t.text]},status:'finished_successfully',end_turn:null,
+        weight:1,recipient:'all',metadata:{source_message_id:t.id,sequence:t.sequence,model_slug:t.model,attachment_names:t.attachments}}};
+      mapping[parent].children.push(id);bySource.set(t.id,id);previous=id;
+    }
+    const times=list.filter(t=>t.timestamp).map(t=>Date.parse(t.timestamp)/1000);
+    const title=list.at(-1).title;
+    conversations.push({title,id:cid,conversation_id:cid,current_node:previous,mapping,
+      create_time:times.length?Math.min(...times):null,update_time:times.length?Math.max(...times):null});
+    reports.push({conversation_id:cid,title,received:list.length,missing_sequences:gaps,missing_parents:missingParents,possible_edits:revisions});
+    originals.push({conversation_id:cid,title,messages:list});
+  }
+  const report={source:'拾记 · Dot 逐条投递',exported_at:new Date().toISOString(),conversations:groups.size,
+    messages:records.filter(r=>r.turn).length,missing_timestamps:missingTimes,attachment_names_only:attachmentCount,
+    excluded_notes:records.filter(r=>!r.turn).length,coverage:'仅收到的记录。无法检测未送达的整段会话或末尾缺失。没有附件原文件。',details:reports};
+  return {report,originals,conversations};
+}
+async function checkArchive(){
+  if(busy)problem('正在同步，请稍后重试');
+  const btn=$('downloadChats'),box=$('coverage');
+  btn.hidden=true;
+  box.textContent='正在检查收件箱…';
+  try{
+    let count=(await api('pending')).pending;
+    if(!state.auto&&!confirm('导出前需要同步本机和收件箱中的加密记录，是否继续？')){
+      box.textContent='未同步，请稍后重试。';return;
+    }
+    for(let round=0;round<21;round++){
+      box.textContent='正在同步，待接收 '+count+' 条…';
+      const ok=await sync();
+      const next=(await api('pending')).pending;
+      if(!ok||state.items.some(r=>r.dirty)||next&&next>=count&&round>0)problem('同步未完成，请检查网络和首页状态');
+      if(!next)break;
+      count=next;
+    }
+    if((await api('pending')).pending)problem('收件箱仍有记录，请再检查一次');
+    const {report:r}=transcriptBundle();
+    const gaps=r.details.filter(t=>t.missing_sequences.length||t.missing_parents.length).length;
+    box.textContent='收到 '+r.conversations+' 段对话、'+r.messages+' 条原文。'+gaps+' 段可能有缺口，'+r.missing_timestamps+' 条没有时间，'+r.attachment_names_only+' 个附件仅有名称。另有 '+r.excluded_notes+' 条普通记录，不计入原文。'+(r.messages?'无法核对未投递的对话和结尾。':'请检查 Dot 的逐条原文来源。旧摘要仍可用通用资料包导出。');
+    btn.hidden=!r.messages;
+  }catch(e){box.textContent='核对未完成，请联网重试。';throw e}
+}
+handle('checkChats',checkArchive);
+handle('downloadChats',async()=>{
+  const {report,originals,conversations}=transcriptBundle();
+  if(!report.messages||busy)problem('请先重新核对收件箱');
+  if(!confirm('导出所有已收到的 '+report.messages+' 条逐条原文？ZIP 为明文，包含已收到的历史修改版本。'))return;
+  const escape=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+  const html='<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>拾记对话原文</title><style>body{max-width:750px;margin:auto;padding:1rem;font:16px/1.7 sans-serif}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}article{border-bottom:1px solid #ddd;padding:10px}</style>'+
+    originals.map(c=>'<h2>'+escape(c.title)+'</h2>'+c.messages.map(m=>'<article><b>'+m.sequence+' · '+(m.role==='user'?'我':'AI')+'</b> '+escape(m.timestamp||'时间未知')+'<pre>'+escape(m.text)+'</pre></article>').join('')).join('');
+  await archive([['conversations.json',JSON.stringify(conversations)],['shiji-originals.json',JSON.stringify(originals)],['coverage.json',JSON.stringify(report)],['chat.html',html],['README.txt','拾记生成的非官方文本档案。原始字段在 shiji-originals.json，检查缺口请看 coverage.json。conversations.json 为转换视图，节点编号和部分父子关系由拾记生成。chat.html 可离线阅读。第三方平台未必接受。']],'chats');
+});
+
 })();

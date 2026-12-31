@@ -85,6 +85,9 @@ async function api(req,env,url){
   if(url.pathname==='/api/delivery-key'&&req.method==='GET'){
     return json(await db.prepare("SELECT box FROM delivery WHERE id='keys'").first()||{});
   }
+  if(url.pathname==='/api/pending'&&req.method==='GET'){
+    return json(await db.prepare("SELECT count(*) AS pending FROM delivery WHERE id!='keys'").first());
+  }
   if(url.pathname==='/api/inbox'&&req.method==='GET'){
     return json((await db.prepare("SELECT * FROM delivery WHERE id!='keys' ORDER BY rowid LIMIT 10").all()).results);
   }
@@ -103,7 +106,9 @@ async function api(req,env,url){
       return json(await db.prepare("SELECT box FROM delivery WHERE id='keys'").first());
     }
     const res=await db.prepare("INSERT OR IGNORE INTO delivery SELECT ?,? WHERE (SELECT count(*) FROM delivery)<201 AND EXISTS(SELECT 1 FROM delivery WHERE id='keys')").bind(id,box).run();
-    return res.meta.changes?json({ok:true,id}):json({},409);
+    if(res.meta.changes)return json({ok:true,id});
+    if(await db.prepare('SELECT 1 FROM delivery WHERE id=?').bind(id).first())return json({ok:true,id,duplicate:true});
+    return json({},409);
   }
 
   if(req.method==='GET' && url.pathname==='/api/header'){

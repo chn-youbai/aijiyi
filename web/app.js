@@ -55,9 +55,15 @@ async function pack(rec,prev=''){
   if(box.length>1040000)problem('单条太长，请分成几段保存');
   return {id,version,box,prev,dirty:true};
 }
+function validTurn(t){
+  return t&&[t.id,t.title,t.conversation_id].every(s=>typeof s==='string'&&s.trim())&&
+    Number.isSafeInteger(t.sequence)&&t.sequence>=1&&['user','assistant'].includes(t.role)&&
+    (!t.timestamp||typeof t.timestamp==='string'&&Number.isFinite(Date.parse(t.timestamp)))&&
+    Array.isArray(t.attachments)&&t.attachments.every(v=>typeof v==='string');
+}
 async function readRecord(k,row){
   const o=await unseal(k,row.id+row.version,row.box);
-  if(o.id!==row.id||(!o.deleted&&(!kinds.includes(o.kind)||!['text','title','space'].every(x=>typeof o[x]==='string'))))problem('档案格式异常');
+  if((o.turn&&!validTurn(o.turn))||o.id!==row.id||(!o.deleted&&(!kinds.includes(o.kind)||!['text','title','space'].every(x=>typeof o[x]==='string'))))problem('档案格式异常');
   return o;
 }
 function initDB(){
@@ -217,6 +223,7 @@ async function sync(){
     if(received.length)toast("收到 "+received.length+" 条 AI 投递");
     if(deliveryFailed)showStatus("已同步档案，投递接口暂不可用");
     if(retry)showStatus('另一台设备有更新，请再同步一次');
+    return !retry&&!deliveryFailed;
   }catch(e){showStatus(e.name==='Error'?e.message:'同步失败，本机记录保留')}
   finally{busy=false}
 }
@@ -280,6 +287,7 @@ function size(){ $('size').textContent=$('body').value.length.toLocaleString()+'
 $('body').oninput=size;
 function editor(r){
   editing=r;
+  $('body').readOnly=$('name').readOnly=$('space').readOnly=$('kind').disabled=$('save').hidden=$('paste').hidden=$('fileText').hidden=!!r?.turn;
   $('kind').value=r?.kind||(filter==='全部'?'对话':filter);
   $('name').value=r?.title||'';$('space').value=r?.space||'';$('body').value=r?.text||'';
   $('remove').hidden=!r;size();panel('edit',r?'查看与编辑':'收录对话');
@@ -384,7 +392,7 @@ handle('fileText',()=>pick('text'));
 handle('restore',()=>pick('backup'));
 handle('merge',async()=>{
   const other=await unlock($('oldPass').value,backup.head);
-  const fingerprint=r=>JSON.stringify([r.kind,r.title,r.space,r.text]);
+  const fingerprint=r=>JSON.stringify([r.kind,r.title,r.space,r.text,r.turn]);
   const have=new Set(records.map(fingerprint)),rows=[];
   for(const row of backup.items){
     const r=await readRecord(other,row);
@@ -431,7 +439,14 @@ async function receive(map){
       const raw=await crypto.subtle.decrypt({name:'RSA-OAEP'},priv,decode(wrapped));
       const k=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['decrypt']);
       const rec=await unseal(k,'send/'+id,body);
-      if(typeof rec.text!=='string'||!rec.text.trim()||typeof rec.title!=='string')throw Error();
+      if(typeof rec.text!=='string'||typeof rec.title!=='string')throw Error();
+      if(rec.turn){
+        const t=rec.turn;
+        if(!validTurn(t))throw Error();
+        if(!map.has(id))map.set(id,await pack({id,text:rec.text,title:rec.title.slice(0,160),space:'Dot 原文',kind:'对话',time:t.timestamp?Date.parse(t.timestamp):Date.now(),turn:t}));
+        ids.push(id);continue;
+      }
+      if(!rec.text.trim())throw Error();
       if(!map.has(id))map.set(id,await pack({id,text:rec.text,title:rec.title.slice(0,160),space:'AI 投递',kind:'对话',time:Date.now()}));
       ids.push(id);
     }catch{toast('收到无法验证的投递，已跳过')}
