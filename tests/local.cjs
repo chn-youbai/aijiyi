@@ -5,6 +5,7 @@ db.exec(fs.readFileSync('inbox.sql','utf8'));
 crypto.subtle.timingSafeEqual=cryptoNode.timingSafeEqual;
 db.exec(fs.readFileSync('grants.sql','utf8'));
 db.exec(fs.readFileSync('pair.sql','utf8'));
+db.exec(fs.readFileSync('login.sql','utf8'));
 const tmp=fs.mkdtempSync(require('node:os').tmpdir()+'/reader-');
 process.env.SHIJI_READER=tmp+'/key';
 require('node:child_process').execFileSync(process.execPath,['init-reader.mjs',tmp+'/key',tmp+'/pub']);
@@ -25,4 +26,4 @@ const server=http.createServer(async(req,res)=>{
     res.writeHead(r.status,Object.fromEntries(r.headers));res.end(Buffer.from(await r.arrayBuffer()));
   }catch(e){console.error(e);res.writeHead(500);res.end()}
 });
-module.exports={db,server};
+module.exports={db,server,env};

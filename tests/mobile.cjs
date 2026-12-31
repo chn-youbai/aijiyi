@@ -33,6 +33,13 @@ let base;
   await pair(a,true);console.log('iOS engine created');
   await add(a,'示例：对话偏好','秘密内容 A <b>原文</b>\n回答时先列出行动建议。');
   assert.equal(db.prepare('SELECT count(*) c FROM vault').get().c,2);
+  const {provision}=await import('../setup-login.mjs');
+  const {pub}=JSON.parse(db.prepare("SELECT box FROM delivery WHERE id='keys'").get().box);
+  Object.assign(require('./local.cjs').env,provision(pub,'a'.repeat(48),'123456'));
+  for(const ios of [true,false]){
+    const extra=await phone(ios);await pair(extra,false,'123456');assert.equal(await extra.locator('.entry').count(),1);await extra.close();
+  }
+  console.log('Persistent code verified twice');
   await a.click('#settings');await a.click('#makePin');await a.waitForSelector('#digits');
   const pin=await a.innerText('#digits');assert.match(pin,/^\d{6}$/);
   await a.click('#makePin');await a.click('#close');

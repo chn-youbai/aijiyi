@@ -25,7 +25,7 @@
 <label for="code">设备连接码</label>
 <input id="code" autocomplete="off" inputmode="numeric" type="password" maxlength="60" placeholder="输入 6 位数字">
 <button class="primary full" id="connect">连接我的档案</button>
-<small>在已解锁设备的「同步与备份」中点「显示 6 位连接码」。也可粘贴原来的完整连接码恢复。</small>
+<small>直接输入你的固定 6 位连接码，再输入原解密口令。也可以使用其他设备生成的临时码。</small>
 </div>
 <form id="open" class="card" hidden>
 <label for="pass" id="passLabel">解密口令</label>
@@ -65,7 +65,7 @@
 </section>
 <section id="prefs" hidden>
 <h3>连接新设备</h3>
-<button id="makePin" class="full primary">显示 6 位连接码</button>
+<button id="makePin" class="full primary">显示 6 位临时码</button>
 <div id="pinBox" hidden><output id="digits" aria-live="polite"></output><small>5 分钟内有效，仅可使用一次。重新生成会替换旧码。</small></div>
 <hr>
 <h3>AI 读取授权</h3>
@@ -82,7 +82,7 @@
 </section>
 <section id="guide" hidden>
 <h3>01　两台手机，一份档案</h3>
-<p>iPhone 用 Safari 分享菜单中的「添加到主屏幕」。安卓用 Chrome 菜单中的「安装应用」或「添加到主屏幕」。第一台可粘贴原始连接码。新设备用已解锁设备「同步与备份」中显示的 6 位码连接，再用原口令解锁。</p>
+<p>iPhone 用 Safari 分享菜单中的「添加到主屏幕」。安卓用 Chrome 菜单中的「安装应用」或「添加到主屏幕」。每台设备均可直接输入固定 6 位连接码，再用原口令解锁。</p>
 <h3>02　留住对话</h3>
 <p>回到 ChatGPT，长按消息复制文字，再到这里点「收录对话」。保留原文需要逐段复制，也能导入 UTF-8 的 TXT 或 Markdown。分享链接不含正文，请勿为存档创建公开链接。</p>
 <p>长聊天可以点「复制整理提示词」，在原对话发送，再把你核对过的回答存回来。摘要会遗漏细节。偏好、项目和工具清单可单独分类。</p>

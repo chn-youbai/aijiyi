@@ -96,7 +96,8 @@ async function api(path,body){
   try{
     const r=await fetch('/api/'+path,{method:body?'POST':'GET',headers,body:body&&JSON.stringify(body),cache:'no-store',signal:ctrl.signal,credentials:'omit'});
     if(r.status===409)return null;
-    if(r.status===401)problem('连接码无效或已过期，请重新生成');
+    if(r.status===429)problem('尝试次数过多，请 15 分钟后再试');
+    if(r.status===401)problem('请核对固定连接码或临时码');
     if(!r.ok)problem('服务暂不可用，请稍后再试');
     return await r.json();
   }catch(e){if(e.name==='Error')throw e;problem('无法连接，请检查网络后重试')}
@@ -142,7 +143,12 @@ handle('enter',async()=>{
       if(!await api('put',{id:'header',version:uid(),box,prev:''}))problem('已在其他设备创建，请刷新后用同一口令');
       header=box;
     }else key=await unlock(pass,header);
-    if(pairedDevice)token=await unseal(key,'device',pairedDevice);
+    if(pairedDevice?.wrapped){
+      const privateKey=await crypto.subtle.importKey('jwk',await unseal(key,'inbox',pairedDevice.priv),{name:'RSA-OAEP',hash:'SHA-256'},false,['decrypt']);
+      const plain=await crypto.subtle.decrypt({name:'RSA-OAEP',label:enc.encode('shiji-login-v1')},privateKey,decode(pairedDevice.wrapped));
+      token=new TextDecoder().decode(plain);
+      if((await api('header')).box!==header)problem('档案已变化，请重新连接');
+    }else if(pairedDevice)token=await unseal(key,'device',pairedDevice);
     if(!state)await commit({head:header,device:await seal(key,'device',token),items:[],cursor:0,auto:$('initialAuto').checked});
     token=await unseal(key,'device',state.device);
     await refresh();
@@ -455,7 +461,7 @@ function hidePin(){
   if(!$('digits'))return;
   clearTimeout(pinTimer);
   $('digits').textContent='';$('pinBox').hidden=true;
-  $('makePin').textContent='显示 6 位连接码';
+  $('makePin').textContent='显示 6 位临时码';
 }
 handle('makePin',async()=>{
   if(!$('pinBox').hidden){hidePin();return}

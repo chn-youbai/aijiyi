@@ -18,6 +18,18 @@ async function api(req,env,url){
       const {pin}=await req.json();
       if(typeof pin!=='string'||!/^\d{6}$/.test(pin))return json({},400);
       const hash=await pinHash(pin);
+      if(env.LOGIN_HASH&&env.LOGIN_BOX){
+        const epoch=Math.floor(Date.now()/900000);
+        const allowed=await env.DB.prepare(`INSERT INTO login_limit VALUES(1,?,1)
+          ON CONFLICT(slot) DO UPDATE SET hits=CASE WHEN epoch=excluded.epoch THEN hits+1 ELSE 1 END,epoch=excluded.epoch
+          WHERE epoch<>excluded.epoch OR hits<10 RETURNING hits`).bind(epoch).first();
+        if(!allowed)return json({},429);
+        if(crypto.subtle.timingSafeEqual(new TextEncoder().encode(hash),new TextEncoder().encode(env.LOGIN_HASH))){
+          const head=await env.DB.prepare("SELECT box FROM vault WHERE id='header'").first();
+          const keys=await env.DB.prepare("SELECT box FROM delivery WHERE id='keys'").first();
+          return json({head:head.box,sealed:{wrapped:env.LOGIN_BOX,priv:JSON.parse(keys.box).priv}});
+        }
+      }
       const row=await env.DB.prepare(`UPDATE pairing SET attempts=CASE WHEN digest=? THEN 0 ELSE attempts-1 END
         WHERE slot=1 AND attempts>0 AND expires>? RETURNING CASE WHEN digest=? THEN device ELSE NULL END AS sealed`).bind(hash,Date.now(),hash).first();
       if(!row?.sealed)return json({},401);
