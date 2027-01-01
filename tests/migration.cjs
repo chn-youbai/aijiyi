@@ -61,7 +61,7 @@ assert len(json.loads(b.read('memories.json'))['records'])==4 and b'safe answer'
  await download(p,'#gemBuild','converted.zip');
  run(`import json,zipfile
 z=zipfile.ZipFile('converted.zip')
-assert z.namelist()==['conversations.json']
+assert 'export_manifest.json' in z.namelist() and z.testzip() is None
 c,=json.loads(z.read('conversations.json'))
 assert c['title'].startswith('[拾记笔记]') and len(c['mapping'])==2
 assert '先给结论' in str(c) and 'safe answer' not in str(c)

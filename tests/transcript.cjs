@@ -46,7 +46,14 @@ let b;
    if(button==='#gemSample'&&process.env.SAMPLE_DIR)await download.saveAs(process.env.SAMPLE_DIR+'/'+format+'-test.zip');
    const raw=require('node:child_process').execFileSync('python3',['-c',`import sys,zipfile,json
 z=zipfile.ZipFile(sys.argv[1])
-assert z.namelist()==['conversations.json'] and z.testzip() is None
+assert z.testzip() is None
+assert all(i.compress_type==8 and not i.flag_bits&8 and not i.extra for i in z.infolist())
+if 'export_manifest.json' in z.namelist():
+ manifest=json.loads(z.read('export_manifest.json'))
+ assert {f['path']:f['size_bytes'] for f in manifest['export_files']}=={i.filename:i.file_size for i in z.infolist() if i.filename!='export_manifest.json'}
+ assert json.loads(z.read('user.json'))=={} and json.loads(z.read('user_settings.json'))==[]
+ assert b'<script' not in z.read('index.html')
+else: assert set(z.namelist())=={'users.json','projects.json','conversations.json'}
 print(z.read('conversations.json').decode())`,await download.path()]);
    const data=JSON.parse(raw);assert.equal(data.length,1);
    const c=data[0];
@@ -54,7 +61,7 @@ print(z.read('conversations.json').decode())`,await download.path()]);
    const turns=[];let n=c.mapping[c.current_node];
    while(n.message){
      turns.unshift([n.message.author.role,n.message.content.parts[0]]);
-     const prev=c.mapping[n.parent];assert(prev.children.includes(n.id));n=prev;
+     const prev=c.mapping[n.parent];assert(prev&&prev.id===n.parent);n=prev;
      assert(turns.length<=messages.length);
    }
    return turns;

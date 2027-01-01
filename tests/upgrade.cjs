@@ -19,7 +19,7 @@ const host=http.createServer((req,res)=>{
  old=false;
  const p=await ctx.newPage();p.setDefaultTimeout(12000);await p.goto(url);
  assert.equal(await p.innerText('body'),'old');
- await p.goto(url+'/?open=zip&v=93');
+ await p.goto(url+'/?open=zip&v=94');
  await p.fill('#code','a'.repeat(48));await p.click('#connect');
  for(const id of ['pass','confirmPass'])await p.fill('#'+id,'example passphrase 2026');
  await p.uncheck('#initialAuto');await p.click('#enter');await p.waitForSelector('#targetAI');

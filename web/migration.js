@@ -382,7 +382,8 @@ $('clearImports').onclick=()=>{batch.forEach(r=>r.checked=false);redraw()};
 $('nextPage').onclick=()=>{displayLimit+=30;redraw()};
 async function archive(entries,name){
   let total=0;
-  const zipOut=new zip.ZipWriter(new zip.BlobWriter('application/zip'),{useWebWorkers:false,level:0});
+  const options=name.startsWith('gemini-')?{level:6,dataDescriptor:false,extendedTimestamp:false,bufferedWrite:true}:{level:0};
+  const zipOut=new zip.ZipWriter(new zip.BlobWriter('application/zip'),{useWebWorkers:false,...options});
   for(const [path,text] of entries){
     total+=enc.encode(text).length;
     if(total>128*MB||(/\.(json|shiji)$/i.test(path)&&enc.encode(text).length>MAX))problem('档案过大，请分批导出，或在同步与备份中下载 .shiji 文件');
@@ -654,7 +655,7 @@ async function gemData(rows,format){
 const destinations={
   gemini:{
     name:'Gemini',url:'https://support.google.com/gemini/answer/16868299',
-    guide:'在 Gemini 设置 → 导入记忆 → 导入对话 → 添加。每天最多 5 个 ZIP。Google 未承诺接受转换包，建议先试两条虚构消息。',
+    guide:'在 Gemini 设置 → 导入记忆 → 导入对话 → 添加。每天最多 5 个 ZIP。转换包尚未通过 Gemini 实测。只有笔记时，建议用下方「复制记忆文字」粘贴到「导入记忆」。',
     copy:'粘贴到 Gemini「导入记忆」的文本框。'
   },
   chatgpt:{
@@ -771,6 +772,43 @@ function externalRows(data){
   return rows;
 }
 
+// Text-only projection of the observed export. Never copy the source account,
+// assets, executable viewer or unrelated chats into a new transfer.
+function exchangeFiles(data,format){
+  if(format==='claude')return [['conversations.json',JSON.stringify(data)],['projects.json','[]'],['users.json','[]']];
+  const escape=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+  const html=['<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>拾记 · 文字对话</title><style>body{max-width:46em;margin:auto;padding:1em;font:16px/1.6 sans-serif;overflow-wrap:anywhere}pre{white-space:pre-wrap;font:inherit}</style><body>'];
+  const conversations=data.map(c=>{
+    const mapping=Object.create(null);
+    html.push('<h2>'+escape(c.title)+'</h2>');
+    for(const n of Object.values(c.mapping)){
+      const m=n.message;
+      const message=m?{id:m.id,author:{role:m.author.role,name:null},create_time:m.create_time,content:m.content}:null;
+      if(message){
+        if(message.author.role==='assistant')message.metadata={content_references:[],parent_id:n.parent};
+        html.push('<b>'+(message.author.role==='user'?'用户':'助手')+'</b><pre>'+escape(message.content.parts[0])+'</pre>');
+      }
+      mapping[n.id]={id:n.id,message,parent:n.parent};
+    }
+    return {title:c.title,create_time:c.create_time,update_time:c.update_time,plugin_ids:null,
+      conversation_id:c.conversation_id,conversation_template_id:null,is_archived:false,is_starred:null,
+      default_model_slug:null,is_read_only:null,voice:null,is_do_not_remember:false,memory_scope:null,
+      pinned_time:null,is_study_mode:false,current_node:c.current_node,id:c.id,mapping};
+  });
+  html.push('</body></html>');
+  const files=[['ads.json','{}'],['conversation_asset_file_names.json','{}'],['conversations.json',JSON.stringify(conversations)],
+    ['index.html',html.join('')],['library_files.json','[]'],['sectioned_conversations.json','[]'],
+    ['user.json','{}'],['user_settings.json','[]']];
+  const manifest={version:1,manifest_file:'export_manifest.json',export_files:[],logical_files:{}};
+  for(const [path,value] of files){
+    manifest.export_files.push({path,size_bytes:enc.encode(value).length});
+    manifest.logical_files[path]=['index.html','conversations.json'].includes(path)?
+      {files:[path],shard_count:1,sharded:true}:{files:[path],sharded:false};
+  }
+  files.push(['export_manifest.json',JSON.stringify(manifest)]);
+  return files;
+}
+
 async function gemExport(rows,sample){
   if(!rows.length)problem('请先勾选要带走的会话');
   const target=$('targetAI').value;
@@ -779,9 +817,7 @@ async function gemExport(rows,sample){
   const notes=rows.filter(r=>!r.messages).length;
   if(!sample&&!confirm('导出 '+rows.length+' 段明文，其中 '+notes+' 条笔记作为单条用户消息。包含勾选的完整原文，不含附件及下方编辑。上传后 Google 可能用于训练。继续？'))return;
   const data=await gemData(rows,format);
-  const json=JSON.stringify(data);
-  if(enc.encode(json).length>MAX)problem('对话 JSON 超过 64 MiB，请分批勾选');
-  await archive([['conversations.json',json]],'gemini-'+format+(sample?'-test':''));
+  await archive(exchangeFiles(data,format),'gemini-v94-'+format+(sample?'-test':''));
   $('gemResult').textContent=sample?'在 Gemini 的「导入对话」添加测试 ZIP，确认能搜到「拾记迁移测试」并看到两条消息。':'请在 Gemini 的「导入对话」添加刚下载的 ZIP，核对 '+data.length+' 段对话。';
 }
 handle('gemBuild',()=>gemExport(gemRows.filter(r=>r.checked),false));
@@ -830,7 +866,9 @@ function gemList(){
 $('gemSearch').oninput=gemList;
 function gemPreview(){
   const selected=gemRows.filter(r=>r.checked);
-  $('gemCount').textContent='已选 '+selected.length+' 项（包括筛选隐藏项）';
+  const chats=selected.filter(r=>r.messages).length;
+  $('gemCount').textContent='已选 '+chats+' 段对话、'+(selected.length-chats)+' 条笔记（包括筛选隐藏项）';
+  if(selected.length&&!chats)$('gemCount').textContent+='。仅有笔记，无法还原原始问答。';
   $('gemText').value=selected.map(r=>'【'+r.kind+'】'+r.title+'\n'+r.text).join('\n\n');
   $('directJSON').disabled=$('gemBuild').disabled=$('gemDownload').disabled=!selected.length;
 }
