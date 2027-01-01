@@ -58,6 +58,21 @@ assert len(json.loads(b.read('memories.json'))['records'])==4 and b'safe answer'
  assert.match(await p.innerText('#gemInfo'),/通用资料包/);
  assert.equal(await p.inputValue('#gemText'),'');
  await p.fill('#gemSearch','先给结论');await p.check('#gemChoices input');
+// Also verify the optional one-thread migration.
+ await download(p,'#gemMerge','merged.zip');
+ run(`import json,zipfile
+z=zipfile.ZipFile('merged.zip')
+assert z.testzip() is None
+c,=json.loads(z.read('conversations.json'))
+assert len(c['mapping'])==3
+a=c['mapping'][c['current_node']]
+u=c['mapping'][a['parent']]
+assert a['message']['author']['role']=='assistant' and '拾记自动生成' in str(a)
+assert u['message']['author']['role']=='user' and '先给结论' in str(u)
+assert 'safe answer' not in str(c)
+assert a['message']['create_time']>=u['message']['create_time']>0`);
+ await p.selectOption('#targetAI','claude');assert(!await p.isVisible('#gemMerge'));
+ await p.selectOption('#targetAI','gemini');
  await download(p,'#gemBuild','converted.zip');
  run(`import json,zipfile
 z=zipfile.ZipFile('converted.zip')

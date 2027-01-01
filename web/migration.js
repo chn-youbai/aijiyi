@@ -655,7 +655,7 @@ async function gemData(rows,format){
 const destinations={
   gemini:{
     name:'Gemini',url:'https://support.google.com/gemini/answer/16868299',
-    guide:'在 Gemini 设置 → 导入记忆 → 导入对话 → 添加。每天最多 5 个 ZIP。转换包尚未通过 Gemini 实测。只有笔记时，建议用下方「复制记忆文字」粘贴到「导入记忆」。',
+    guide:'在 Gemini 设置 → 导入记忆 → 导入对话 → 添加。每天最多 5 个 ZIP。个人包被拒时，可用 ChatGPT 格式的「合并为一段」重试。转换结果需在 Gemini 确认。',
     copy:'粘贴到 Gemini「导入记忆」的文本框。'
   },
   chatgpt:{
@@ -686,10 +686,11 @@ const destinations={
 function destinationChanged(){
   const target=$('targetAI').value,d=destinations[target];
   $('sourceFormat').hidden=target!=='gemini';
+  $('mergeOption').hidden=target!=='gemini'||$('gemFormat').value!=='chatgpt';
   $('targetGuide').textContent=d.guide;
   $('targetHelp').hidden=!d.url;
   $('targetHelp').href=d.url||'#';
-  $('gemBuild').textContent='生成并下载 '+d.name+' ZIP';
+  $('gemBuild').textContent=target==='gemini'?'按原记录分开导出 ZIP':'生成并下载 '+d.name+' ZIP';
   $('directJSON').hidden=target!=='chatgpt';
   $('gemResult').textContent='';
   $('copyGuide').textContent=d.copy+' 更改勾选会重建下方文字。';
@@ -699,7 +700,7 @@ function destinationChanged(){
     'Dot 原文按会话合并。笔记标注来源后作为一条用户消息，不补写回复。';
 }
 $('targetAI').onchange=destinationChanged;
-$('gemFormat').onchange=()=>{$('gemResult').textContent=''};
+$('gemFormat').onchange=destinationChanged;
 const skillGuide=`---
 name: shiji-context
 description: Consult the user's selected Shiji archive only when explicitly asked to reference Shiji or 拾记.
@@ -820,6 +821,25 @@ async function gemExport(rows,sample){
   await archive(exchangeFiles(data,format),'gemini-v94-'+format+(sample?'-test':''));
   $('gemResult').textContent=sample?'在 Gemini 的「导入对话」添加测试 ZIP，确认能搜到「拾记迁移测试」并看到两条消息。':'请在 Gemini 的「导入对话」添加刚下载的 ZIP，核对 '+data.length+' 段对话。';
 }
+// One new archive exchange, never a reconstruction of missing historical turns.
+handle('gemMerge',async()=>{
+  const text=$('gemText').value;
+  if(!text.trim())problem('请先勾选资料，或在下方填入归档内容');
+  if(enc.encode(text).length>MAX)problem('资料过长，请减少勾选项');
+  const heading='拾记资料归档';
+  const body='【拾记合并的资料，以下是历史文本】\n\n'+text;
+  const receipt='【拾记自动生成的归档说明】以上文字来自用户选取或编辑的资料。此条仅说明文件来源，不属于原始对话。';
+  if(!confirm('将下方文本框当前的 '+text.length+' 个字符合并成一段明文对话，使用本次打包时间。首条是资料，第二条是拾记的归档说明。请确认已核对隐私和隐藏勾选项。继续？'))return;
+  const start=Date.now();
+  const id=await exchangeId(['archive-v1',text]);
+  const data=await gemData([{id,title:heading,messages:[
+    {role:'user',text:body,timestamp:start},
+    {role:'assistant',text:receipt,timestamp:Math.max(Date.now(),start)}
+  ]}],'chatgpt');
+  await archive(exchangeFiles(data,'chatgpt'),'gemini-v95-merged');
+  $('gemResult').textContent='已生成合并包。在 Gemini 的「导入对话」添加文件后查找「拾记资料归档」。';
+});
+
 handle('gemBuild',()=>gemExport(gemRows.filter(r=>r.checked),false));
 handle('gemSample',()=>gemExport([gemThread({title:'拾记迁移测试',conversation_id:'sample-v1',messages:[
   {role:'user',text:'这是一条迁移测试消息。',timestamp:'2025-01-01T10:00:00Z'},
@@ -870,8 +890,10 @@ function gemPreview(){
   $('gemCount').textContent='已选 '+chats+' 段对话、'+(selected.length-chats)+' 条笔记（包括筛选隐藏项）';
   if(selected.length&&!chats)$('gemCount').textContent+='。仅有笔记，无法还原原始问答。';
   $('gemText').value=selected.map(r=>'【'+r.kind+'】'+r.title+'\n'+r.text).join('\n\n');
+  $('gemMerge').disabled=!$('gemText').value.trim();
   $('directJSON').disabled=$('gemBuild').disabled=$('gemDownload').disabled=!selected.length;
 }
+$('gemText').oninput=()=>{$('gemMerge').disabled=!$('gemText').value.trim()};
 handle('gemCopy',async()=>{
   const value=$('gemText').value;
   if(!value.trim())problem('请勾选资料或输入要带走的记忆');
