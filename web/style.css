@@ -66,6 +66,7 @@ hr{border:0;border-top:1px solid var(--edge);margin:20px 0}
 .secret button{flex-shrink:0;min-width:52px;background:var(--mint);margin-bottom:6px}
 #digits{display:block;text-align:center;letter-spacing:.18em;font:700 34px/1.6 monospace;color:var(--dark)}
 #selectionSummary{overflow-wrap:anywhere;white-space:pre-line}#connections .card{overflow-wrap:anywhere}#pairAI summary{cursor:pointer;padding:12px 0}#transfer .foot{position:static}
+#quickZip{margin:0 0 14px}
 #migrate{width:100%;background:#edf1e6;border:1px solid #dbe5d6;padding:9px 14px;margin:-6px 0 14px}
 #migrate .end{font-weight:400;font-size:13px}
 .moveIcon{font-size:20px;line-height:1.2}

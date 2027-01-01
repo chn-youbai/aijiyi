@@ -168,7 +168,9 @@ handle('enter',async()=>{
     $('gate').hidden=true;$('home').hidden=$('lock').hidden=false;
     navigator.storage?.persist?.().catch(()=>{});
     if(state.auto)await sync();
-    openFragment();
+    if(new URLSearchParams(location.search).get('open')==='zip'&&!location.hash&&!$('panel').open){
+      $('quickZip').click();
+    }else openFragment();
   }finally{starting=false}
 });
 async function refresh(){
@@ -428,7 +430,7 @@ document.addEventListener('visibilitychange',()=>{
 window.addEventListener('pageshow',e=>{if(e.persisted&&key)lock()});
 window.addEventListener('online',()=>{if(!$('home').hidden&&state.auto)sync()});
 (async()=>{
-  if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
+  if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'}).catch(()=>{});
   await initDB();state=await load();
   if(state){header=state.head;passwordPage()}
   $('gate').hidden=false;

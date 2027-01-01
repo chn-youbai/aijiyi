@@ -806,6 +806,7 @@ function gemClear(){
   $('gemInfo').textContent='';
 }
 $('panel').addEventListener('close',gemClear);
+handle('quickZip',()=>$('gemStart').click());
 handle('gemStart',()=>{gemClear();destinationChanged();panel('gemini','生成 AI 导入 ZIP')});
 handle('gemReturn',()=>{gemClear();start(true)});
 handle('gemZip',()=>{$('gemFile').value='';$('gemFile').click()});

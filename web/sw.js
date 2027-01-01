@@ -1,8 +1,27 @@
-const CACHE='shiji-9-2';
-self.addEventListener('install',ev=>ev.waitUntil(caches.open(CACHE).then(c=>c.addAll(['/','/app.js','/zip-core.js','/migration.js','/style.css','/icon.png','/manifest.webmanifest']))));
-self.addEventListener('activate',ev=>ev.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('shiji-')&&k!==CACHE).map(k=>caches.delete(k))))));
+const CACHE='shiji-9-3';
+const files=['/','/app.js?v=93','/zip-core.js?v=93','/migration.js?v=93','/style.css?v=93','/icon.png','/manifest.webmanifest'];
+self.addEventListener('install',ev=>ev.waitUntil((async()=>{
+  const cache=await caches.open(CACHE);
+  await cache.addAll(files.map(path=>new Request(path,{cache:'reload'})));
+  await self.skipWaiting();
+})()));
+self.addEventListener('activate',ev=>ev.waitUntil((async()=>{
+  const keys=await caches.keys();
+  await Promise.all(keys.filter(k=>k.startsWith('shiji-')&&k!==CACHE).map(k=>caches.delete(k)));
+  await self.clients.claim();
+})()));
 self.addEventListener('fetch',ev=>{
-  const url=new URL(ev.request.url);
-  if(url.origin!==location.origin||url.pathname.startsWith('/api/')||ev.request.method!=='GET')return;
-  ev.respondWith(caches.match(ev.request).then(r=>r||fetch(ev.request)));
+  const req=ev.request,url=new URL(req.url);
+  if(url.origin!==location.origin||req.method!=='GET')return;
+  if(url.pathname==='/'&&req.mode==='navigate'){
+    ev.respondWith((async()=>{
+      try{
+        const page=await fetch(req,{cache:'no-store'});
+        if(page.status<500)return page;
+      }catch{}
+      return await caches.match('/',{cacheName:CACHE})||Response.error();
+    })());
+  }else if(files.includes(url.pathname+url.search)){
+    ev.respondWith(caches.match(req,{cacheName:CACHE}).then(hit=>hit||fetch(req)));
+  }
 });
