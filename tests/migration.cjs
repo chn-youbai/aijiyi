@@ -58,6 +58,7 @@ assert len(json.loads(b.read('memories.json'))['records'])==4 and b'safe answer'
  assert.match(await p.innerText('#gemInfo'),/通用资料包/);
  assert.equal(await p.inputValue('#gemText'),'');
  await p.fill('#gemSearch','先给结论');await p.check('#gemChoices input');
+ assert(await p.isDisabled('#pairsExport'));
 // Also verify the optional one-thread migration.
  await download(p,'#gemMerge','merged.zip');
  run(`import json,zipfile
@@ -102,6 +103,7 @@ assert a['message']['create_time'] == c['update_time'] and u['message']['create_
  await p.click('#sync');await p.waitForFunction(()=>!busy);
  assert.equal(await p.locator('.entry').count(),5);
  await p.click('#quickZip');await p.click('#gemLocal');await p.fill('#gemSearch','Dot 投递笔记');await p.check('#gemChoices input');
+ assert(await p.isDisabled('#pairsExport'));
  await download(p,'#gemBuild','dot-note.zip');
  run(`import json,zipfile,time
 z=zipfile.ZipFile('dot-note.zip')
@@ -123,6 +125,7 @@ with zipfile.ZipFile('surrogate.zip','w',zipfile.ZIP_DEFLATED) as z:
  z.writestr('memories.json','{"format":"shiji-portable-v1","records":[{"kind":"偏好","title":"Bad\\\\ud83dTitle\\\\u0007","text":"Line\\\\ud83d\\\\u0007End","time":1700000000000}]}')`);
  await p.setInputFiles('#gemFile',temp+'/surrogate.zip');await p.waitForSelector('#gemResults');
  await p.check('#gemChoices input');await download(p,'#gemBuild','surrogate-out.zip');
+ assert(await p.isDisabled('#pairsExport'));
  run(`import json,zipfile,time
 z=zipfile.ZipFile('surrogate-out.zip')
 assert z.testzip() is None

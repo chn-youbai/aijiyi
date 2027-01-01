@@ -730,7 +730,7 @@ async function gemData(rows,format,forGemini=false){
 const destinations={
   gemini:{
     name:'Gemini',url:'https://support.google.com/gemini/answer/16868299',
-    guide:'在 Gemini 设置 → 导入记忆 → 导入对话 → 添加。每天最多 5 个 ZIP。V9.6 会为笔记和不完整轮次补齐带标注的归档说明，并规范化时间戳。转换结果需在 Gemini 确认。',
+    guide:'在 Gemini 设置 → 导入记忆 → 导入对话 → 添加。每天最多 5 个 ZIP。要保留原始问答，请选「只导出逐条问答」。兼容模式会为笔记和不完整轮次添加归档说明。转换结果需在 Gemini 确认。',
     copy:'粘贴到 Gemini「导入记忆」的文本框。'
   },
   chatgpt:{
@@ -759,13 +759,14 @@ const destinations={
   }
 };
 function destinationChanged(){
+  showPairs();
   const target=$('targetAI').value,d=destinations[target];
   $('sourceFormat').hidden=target!=='gemini';
   $('mergeOption').hidden=target!=='gemini'||$('gemFormat').value!=='chatgpt';
   $('targetGuide').textContent=d.guide;
   $('targetHelp').hidden=!d.url;
   $('targetHelp').href=d.url||'#';
-  $('gemBuild').textContent=target==='gemini'?'按原记录分开导出 ZIP':'生成并下载 '+d.name+' ZIP';
+  $('gemBuild').textContent=target==='gemini'?'兼容导出 · 可能添加归档说明':'生成并下载 '+d.name+' ZIP';
   $('directJSON').hidden=target!=='chatgpt';
   $('gemResult').textContent='';
   $('copyGuide').textContent=d.copy+' 更改勾选会重建下方文字。';
@@ -936,6 +937,7 @@ handle('gemAll',()=>{
 let gemRows=[],gemRequest=0;
 function gemClear(){
   gemRequest++;gemRows=[];$('gemResult').textContent='';
+  $('pairsPreview').replaceChildren();
   $('gemResults').hidden=true;$('gemChoices').replaceChildren();
   for(const id of ['gemSearch','gemText','gemFile'])$(id).value='';
   $('gemInfo').textContent='';
@@ -963,7 +965,51 @@ function gemList(){
   }
 }
 $('gemSearch').oninput=gemList;
+// Only export structured text turns without creating missing messages.
+function pairedSource(r){
+  return !r.gap && r.messages?.length>0 && r.messages.length%2===0 &&
+    r.messages.every((m,i)=>m.role===(i%2?'assistant':'user') && m.text.trim() &&
+      cleanText(m.text)===m.text && !m.text.includes('【拾记自动生成的归档说明】') &&
+      !m.text.startsWith('【拾记合并的资料') && !m.text.startsWith('[拾记笔记 · '));
+}
+function showPairs(){
+  const eligible=gemRows.filter(pairedSource);
+  const chosen=eligible.filter(r=>r.checked);
+  $('pairsPanel').hidden=$('targetAI').value!=='gemini';
+  $('pairsCount').textContent=eligible.length?
+    '可用 '+eligible.length+' 段，已选 '+chosen.length+' 段。每段单独保留，按用户和助手逐条显示。':
+    '可用问答 0 段。笔记、合并包或缺失轮次无法还原问答。请直接选择含逐条消息的原始 ZIP / JSON，或检查 Dot 原文投递。';
+  $('pairsExport').disabled=!chosen.length;
+  $('pairsPreview').replaceChildren();
+  for(const r of chosen){
+    const details=node('details');
+    details.append(node('summary',r.title+' · '+r.messages.length+' 条'));
+    details.ontoggle=()=>{
+      if(details.open){
+        for(const m of r.messages)details.append(node('pre',(m.role==='user'?'我':'AI')+'\n'+m.text));
+      }else details.querySelectorAll('pre').forEach(n=>n.remove());
+    };
+    $('pairsPreview').append(details);
+  }
+}
+handle('pairsExport',async()=>{
+  const selected=gemRows.filter(r=>r.checked);
+  const rows=selected.filter(pairedSource),format=$('gemFormat').value;
+  if(!rows.length)return;
+  if(!confirm('仅导出 '+rows.length+' 段逐条文字问答，跳过 '+(selected.length-rows.length)+' 项。包含筛选隐藏的勾选项。使用源文字，忽略下方编辑，不含附件。文件未加密，时间按兼容格式调整。继续？'))return;
+  const data=await gemData(rows,format,true);
+  for(const [i,c] of data.entries()){
+    const turns=c.chat_messages?c.chat_messages.map(m=>[m.sender==='human'?'user':'assistant',m.text]):
+      Object.values(c.mapping).filter(n=>n.message).map(n=>[n.message.author.role,n.message.content.parts[0]]);
+    if(turns.length!==rows[i].messages.length||turns.some(([role,text],j)=>{
+      const m=rows[i].messages[j];return role!==m.role||text!==m.text;
+    }))problem('导出与原文不一致，已停止');
+  }
+  await archive(exchangeFiles(data,format),'gemini-v97-turns');
+});
+
 function gemPreview(){
+  showPairs();
   const selected=gemRows.filter(r=>r.checked);
   const chats=selected.filter(r=>r.messages).length;
   $('gemCount').textContent='已选 '+chats+' 段对话、'+(selected.length-chats)+' 条笔记（包括筛选隐藏项）';

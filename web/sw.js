@@ -1,5 +1,5 @@
-const CACHE='shiji-9-6';
-const files=['/','/app.js?v=96','/zip-core.js?v=96','/migration.js?v=96','/style.css?v=96','/icon.png','/manifest.webmanifest'];
+const CACHE='shiji-9-7';
+const files=['/','/app.js?v=97','/zip-core.js?v=97','/migration.js?v=97','/style.css?v=97','/icon.png','/manifest.webmanifest'];
 self.addEventListener('install',ev=>ev.waitUntil((async()=>{
   const cache=await caches.open(CACHE);
   await cache.addAll(files.map(path=>new Request(path,{cache:'reload'})));

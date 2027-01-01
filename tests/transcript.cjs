@@ -97,6 +97,17 @@ print(z.read('conversations.json').decode())`,await download.path()]);
  await p.click('#gemLocal');await p.check('#gemChoices input');
  assertPaired(await generated('#gemBuild','chatgpt'),messages);
  console.log('Both Gemini ZIP formats, sample isolation and local grouping verified');
+ assert(await p.isDisabled('#pairsExport'));
+ const pairs=[{role:'user',text:'原问题 1'},{role:'assistant',text:'原回复 1'},{role:'user',text:'原问题 2'},{role:'assistant',text:'原回复 2'}];
+ const source=[{name:'真实轮次测试',uuid:'original',chat_messages:pairs.map(m=>({sender:m.role==='user'?'human':'assistant',text:m.text}))},
+ {name:'单条记录',uuid:'single',chat_messages:[{sender:'human',text:'仅笔记'}]}];
+ await p.setInputFiles('#gemFile',{name:'conversations.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(source))});
+ await p.getByText('4 条原文 · 真实轮次测试',{exact:true}).waitFor();
+ await p.click('#gemAll');
+ assert.match(await p.innerText('#pairsCount'),/可用 1 段/);
+ for(const format of ['chatgpt','claude'])assert.deepEqual(await generated('#pairsExport',format),pairs.map(m=>[m.role,m.text]));
+ console.log('Mixed input: exact turns only, no notes or synthetic replies');
+ await p.click("#gemLocal");await p.check("#gemChoices input");
  for(const target of ['claude','perplexity','business','chatgpt']){
    await p.selectOption('#targetAI',target);
    const event=p.waitForEvent('download');await p.click('#gemBuild');const file=await event;
