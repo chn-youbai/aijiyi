@@ -83,3 +83,18 @@ Dot 的对话 ZIP 含导出清单、离线页面及原始投递字段。转换�
 生成的明文包根目录仅有 conversations.json。ChatGPT 格式使用 mapping，Claude 格式使用 chat_messages。导出使用转换编号，消息按照收到的顺序排列，缺失父关系时按顺序衔接。Claude 格式需要时间。笔记以单条有标注的用户消息保存，不还原未知原文。仅用于迁移文字，不含附件文件、账户配置或上传凭据。导入 Google 前请核实权限。Google 未公开转换包验收规则，需在目标账户验证。参见 [Gemini 帮助](https://support.google.com/gemini/answer/16868299?hl=zh-Hans)。
 
 使用合成数据运行 node tests/transcript.cjs。指定 SAMPLE_DIR 目录可重建两个公开测试包，发布前核对只有示例文字。
+
+## V9.2 按目标平台生成 ZIP
+
+进入「记忆迁移中心 → 导出档案 → 生成 AI 导入 ZIP」。先选目标并下载虚构样包验证，再用本机记录、拾记明文 ZIP、ChatGPT 或 Claude 的对话 ZIP / JSON 选择内容。外部对话只转换当前分支的可见文字，略过标记为不记忆的会话。保留原始附件和其他分支请另存完整原档。转换包均为明文，不要放入公开或团队共享空间。
+
+| 平台 | 使用方法 |
+| --- | --- |
+| [Gemini](https://support.google.com/gemini/answer/16868299) | 在导入对话入口试用 ChatGPT 或 Claude 结构。第三方包能否被接收需在账户内验证。 |
+| [ChatGPT](https://help.openai.com/en/articles/9106926) | 解压取 conversations.json 或直接下载 JSON，上传到新对话供参考。 |
+| [ChatGPT Business](https://help.openai.com/en/articles/20001066-skills-in-chatgpt) | 有权限时可试用 Skills 上传。官方未列明 ZIP 文件布局，提供带目录的技能格式供测试。 |
+| [Claude](https://support.claude.com/en/articles/12512198-how-to-create-custom-skills) | 上传包含 shiji-context/SKILL.md 和参考文件的自定义技能。若要[导入记忆](https://support.claude.com/en/articles/12123587-import-and-export-your-memory-from-claude)，请核对后复制文本。 |
+| [Perplexity Computer](https://www.perplexity.ai/help-center/en/articles/13914413-how-to-use-computer-skills) | 在 Plugins 上传根目录含 SKILL.md 的技能 ZIP。 |
+| 其他平台 | 解压通用文字包，按需上传或复制独立的 TXT 文件。 |
+
+技能包将固定的查询说明与 references/history.json 分开，不生成可执行代码。可用「请查阅拾记，列出上次讨论的项目和待办」调用。技能作为按需参考，不恢复聊天列表或账户权限。网站不代为上传到目标服务。

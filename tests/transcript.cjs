@@ -67,6 +67,37 @@ print(z.read('conversations.json').decode())`,await download.path()]);
  await p.click('#gemLocal');await p.check('#gemChoices input');
  assert.deepEqual(await generated('#gemBuild','chatgpt'),messages.map(m=>[m.role,m.text]));
  console.log('Both Gemini ZIP formats, sample isolation and local grouping verified');
+ for(const target of ['claude','perplexity','business','chatgpt']){
+   await p.selectOption('#targetAI',target);
+   const event=p.waitForEvent('download');await p.click('#gemBuild');const file=await event;
+   const json=require('node:child_process').execFileSync('python3',['-c',`import sys,json,zipfile
+z=zipfile.ZipFile(sys.argv[1])
+assert z.testzip() is None
+target=sys.argv[2]
+if target=='chatgpt':
+ assert z.namelist()==['conversations.json']
+ print(json.dumps([n['message']['content']['parts'][0] for n in json.loads(z.read('conversations.json'))[0]['mapping'].values() if n['message']]))
+else:
+ prefix='shiji-context/' if target!='perplexity' else ''
+ assert z.namelist()==[prefix+'SKILL.md',prefix+'references/history.json']
+ guide=z.read(prefix+'SKILL.md').decode()
+ assert guide.startswith('---\\nname: shiji-context\\ndescription: ') and '你好' not in guide
+ print(json.dumps([m['text'] for m in json.loads(z.read(prefix+'references/history.json'))[0]['messages']]))`,await file.path(),target]);
+   assert.deepEqual(JSON.parse(json),messages.map(m=>m.text));
+ }
+ const direct=p.waitForEvent('download');await p.click('#directJSON');const exported=await direct;
+ assert.equal(exported.suggestedFilename(),'conversations.json');
+ await p.setInputFiles('#gemFile',{name:'conversations.json',mimeType:'application/json',buffer:fs.readFileSync(await exported.path())});
+ await p.waitForSelector('#gemChoices input');await p.check('#gemChoices input');
+ for(const m of messages)assert((await p.inputValue('#gemText')).includes(m.text));
+ await p.selectOption('#targetAI','generic');
+ const generic=p.waitForEvent('download');await p.click('#gemBuild');
+ const txt=require('node:child_process').execFileSync('python3',['-c',`import sys,zipfile
+z=zipfile.ZipFile(sys.argv[1])
+assert z.namelist()==['conversation-0001.txt']
+print(z.read(z.namelist()[0]).decode())`,await (await generic).path()]).toString();
+ for(const m of messages)assert(txt.includes(m.text));
+ console.log('Claude, Perplexity, ChatGPT, Business, TXT and direct JSON reimport passed');
  const result=require('node:child_process').execFileSync('python3',['-c',`import sys,zipfile,json
 z=zipfile.ZipFile(sys.argv[1])
 r=json.loads(z.read('coverage.json'))

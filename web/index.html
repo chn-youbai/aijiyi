@@ -72,8 +72,8 @@
 <small id="fileStatus" role="status">仅在本机解析文字。确认导入后按同步设置保存。仅导入有权携带的资料。</small>
 </div>
 <div id="toAI" hidden>
-<button class="primary full" id="gemStart">生成 Gemini 导入 ZIP</button>
-<small>从本机记录或旧拾记包生成。第三方格式转换，需在 Gemini 验证。</small><hr>
+<button class="primary full" id="gemStart">生成 AI 导入 ZIP</button>
+<small>Gemini 对话、ChatGPT 参考、Claude 和 Perplexity 技能。</small><hr>
 <h3>已保存的完整原档</h3><div id="originalList"></div>
 <small>要尝试 Gemini 导入对话，请使用受支持服务的原始 ZIP。下载原文件会保留其中的个人资料。</small><hr>
 <button id="memoryText" class="full">下载记忆摘要 · TXT</button>
@@ -104,27 +104,36 @@
 </div>
 </section>
 <section id="gemini" hidden>
-<h3>生成 Gemini 导入 ZIP</h3>
-<p>先选格式，再选本机资料或旧包。只生成文字对话。Google 未承诺接受转换包，建议先试两条虚构消息。</p>
-<label>对话格式 <select id="gemFormat"><option value="chatgpt">ChatGPT</option><option value="claude">Claude</option></select></label>
+<label>目标平台<select id="targetAI">
+<option value="gemini">Gemini · 导入对话（试用）</option>
+<option value="chatgpt">ChatGPT · 对话参考</option>
+<option value="business">ChatGPT Business · 私人技能（试用）</option>
+<option value="claude">Claude · 私人资料技能</option>
+<option value="perplexity">Perplexity Computer · 私人资料技能</option>
+<option value="generic">其他 AI · 解压后使用 TXT</option>
+</select></label>
+<p id="targetGuide"></p><a id="targetHelp" target="_blank" rel="noopener noreferrer">查看官方说明 ↗</a>
+<label id="sourceFormat">来源格式<select id="gemFormat"><option value="chatgpt">ChatGPT</option><option value="claude">Claude</option></select></label>
 <button id="gemSample" class="full">下载测试 ZIP · 不含个人数据</button>
 <p id="gemResult" role="status"></p>
-<small>在 Gemini 设置 → 导入记忆 → 导入对话 → 添加。每天最多 5 个 ZIP。仅上传允许外带的内容。</small><hr>
-<div class="tools"><button id="gemZip" class="primary">选择拾记 ZIP</button><button id="gemLocal">用本机记录</button></div>
-<input hidden type="file" id="gemFile" accept=".zip,application/zip">
+<hr><h3>选择资料</h3>
+<div class="tools"><button id="gemZip" class="primary">选择 ZIP / JSON</button><button id="gemLocal">用本机记录</button></div>
+<small>支持拾记明文 ZIP、ChatGPT 和 Claude 的对话 ZIP 或 JSON。外部对话只取当前分支可见文字，排除不记忆会话。仅在本机处理。</small>
+<input hidden type="file" id="gemFile" accept=".zip,.json,application/zip,application/json">
 <p id="gemInfo" role="status"></p>
 <div id="gemResults" hidden>
 <input type="search" id="gemSearch" aria-label="筛选记忆" placeholder="按标题或关键词搜索">
 <button id="gemAll" class="full">全选 / 取消当前筛选</button><div id="gemChoices"></div>
 <small id="gemCount"></small>
-<p>Dot 原文按会话合并。笔记标注来源后作为一条用户消息，不补写回复。ZIP 包含所选原文，不含下方编辑。</p>
+<p id="exportScope"></p><small>下载含勾选的原文，不含附件及下方编辑。请核对隐藏的勾选项。</small>
 <button id="gemBuild" class="primary full" disabled>生成并下载 Gemini ZIP</button>
+<button id="directJSON" class="full" hidden disabled>直接下载 conversations.json</button>
 <hr><h3>带走偏好和项目</h3>
-<p>勾选记录，保留值得长期记住的事实，再复制到 Gemini「将记忆导入 Gemini → 将回答粘贴到此处」。更改勾选会重建下方文字。</p>
+<p id="copyGuide"></p>
 <textarea id="gemText" aria-label="可编辑记忆" placeholder="勾选后可在这里编辑，删除敏感或过时内容"></textarea>
 <button class="primary full" id="gemCopy">复制记忆文字</button>
 <hr><h3>保留所选原文</h3>
-<p>TXT 包含勾选的原始内容，不含上方编辑。在 Gemini 普通聊天里添加文件作参考，无法恢复历史会话列表。</p>
+<p>TXT 包含勾选的原始内容，不含上方编辑。在普通聊天里添加文件作参考，无法恢复历史会话列表。</p>
 <button id="gemDownload" class="full">下载所选原文 TXT</button>
 </div>
 <button class="full" id="gemReturn">返回迁移中心</button>
