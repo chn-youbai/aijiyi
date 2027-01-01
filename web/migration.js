@@ -3,7 +3,116 @@
 const promptText='请根据本次可见的历史对话和你能调用的记忆，为我写一份可携带的个人档案。每个独立事项另起一行，使用「[偏好] 标题」「[项目] 标题」「[工具] 标题」或「[对话] 标题」作为小标题，正文放在下一行。个人资料、明确的长期要求和纠正归入偏好，进度、原因、下一步归入项目，工具只写名称和用途。没有信息的分类请跳过。区分原话和摘要，不要猜测，注明可见范围。省略密码、密钥、他人隐私和不允许带走的信息。只返回整理后的文本。';
 const MB=1024*1024,MAX=64*MB,MAX_RECORDS=5000;
 let batch=[],mode,encrypted,displayLimit,session=0;
+// Keep original archives out of the searchable and shareable note collection.
+const originalLimit=24*MB;
+async function checksum(bytes){
+  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+}
+function groupsOf(parts){
+  const groups=new Map();
+  for(const part of parts){
+    const id=part.original.hash;
+    if(!groups.has(id))groups.set(id,[]);
+    groups.get(id).push(part);
+  }
+  return [...groups.values()].map(group=>group.sort((a,b)=>a.original.index-b.original.index));
+}
+async function rebuild(group){
+  const meta=group[0].original;
+  if(group.length!==meta.total||group.some(({original:o},i)=>o.index!==i||o.total!==meta.total||o.hash!==meta.hash))
+    problem('原包分块不完整，请完成同步或重新导入');
+  const file=new File(group.map(r=>decode(r.original.data)),meta.name);
+  if(file.size>originalLimit||await checksum(await file.arrayBuffer())!==meta.hash)problem('原包校验失败，已取消下载');
+  return file;
+}
+function originalRow(group){
+  const r=group[0];
+  return {kind:'对话',title:r.title,time:r.time,space:'加密原档',text:r.text,group};
+}
+async function inspectOriginal(file){
+  const list=[];
+  if(/\.zip$/i.test(file.name))await readZip(file,[],new Set(),list);
+  else list.push(...[].concat(JSON.parse(await file.text())));
+  if(!list.length||list.some(c=>!c?.mapping||typeof c.mapping!=='object'))problem('未找到 ChatGPT 对话结构');
+  return list;
+}
+handle('pickOriginal',()=>{$('originalFile').value='';$('originalFile').click()});
+$('originalFile').onchange=async()=>{
+  const file=$('originalFile').files[0],run=session;if(!file)return;
+  try{
+    if(!/\.(json|zip)$/i.test(file.name)||file.size>originalLimit)problem('请选择 24 MiB 以内的 ChatGPT ZIP 或 JSON');
+    const list=await inspectOriginal(file),hash=await checksum(await file.arrayBuffer());
+    const messages=list.reduce((n,c)=>n+Object.values(c.mapping).filter(v=>v?.message).length,0);
+    const privateCount=list.filter(c=>c.is_do_not_remember).length;
+    const info=list.length+' 段 · '+messages+' 个消息节点 · '+privateCount+' 段标记为不记忆。整份文件加密保存，含所有分支、附件及包内个人资料，按同步设置备份。不会加入 AI 记忆。';
+    const group=[],size=512*1024,time=Date.now(),total=Math.ceil(file.size/size);
+    for(let i=0;i<total;i++){
+      const data=b64(new Uint8Array(await file.slice(i*size,(i+1)*size).arrayBuffer()));
+      group.push({kind:'对话',title:'原档 · '+list.length+' 段 · '+hash.slice(0,8),space:'ChatGPT',text:info,time,
+        original:{hash,index:i,total,name:file.name,data}});
+    }
+    if(run===session)review([originalRow(group)],'完整原档 · 确认前请核对范围');
+  }catch{if(run===session)toast('无法读取原档，请选择 24 MiB 内的 ChatGPT ZIP 或 JSON，或用下方文字导入')}
+  finally{$('originalFile').value=''}
+};
+function originalList(){
+  const root=$('originalList');root.replaceChildren();
+  if(!originalParts.length)root.append(node('p','暂无原档。在「导入记忆」选择「保存完整原档」。'));
+  for(const group of groupsOf(originalParts)){
+    const first=group[0];
+    const card=node('article'),label=node('b',first.title+' · '+new Date(first.time).toLocaleDateString());
+    card.append(label,node('p',first.text));
+    function action(title,fn){
+      const btn=node('button',title,'full');card.append(btn);
+      btn.onclick=async()=>{
+        btn.disabled=true;
+        try{
+          if(busy||!group.every(r=>originalParts.some(v=>v.id===r.id&&v.version===r.version)))problem('请等同步完成并重新打开');
+          await fn();
+        }catch(e){toast(e.name==='Error'?e.message:'操作失败，请检查原包')}
+        finally{btn.disabled=false}
+      };
+    }
+    action('下载原文件 · 明文',async()=>{
+      if(!confirm('将下载未经删减的完整文件，包含包内个人资料和不记忆对话。请妥善保管。'))return;
+      const file=await rebuild(group),a=node('a');
+      a.download=file.name;a.href=URL.createObjectURL(file);document.body.append(a);a.click();a.remove();
+      setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+    });
+    action('选取对话 · 导出 JSON',async()=>{
+      const run=session,list=await inspectOriginal(await rebuild(group));
+      if(run!==session)return;
+      const views=list.filter(c=>!c.is_do_not_remember);
+      const rows=views.map(c=>({title:str(c.title)||'未命名',conversation_id:c.conversation_id||c.id,
+        messages:Object.values(c.mapping).filter(n=>n?.message)}));
+      prepareHandoff({originals:rows,conversations:views,report:{details:rows.map(()=>({missing_sequences:[],missing_parents:[]}))}},true);
+      $('coverage').textContent='已排除 '+(list.length-views.length)+' 段不记忆对话。JSON 包含所选会话全部分支及元数据，附件仅保留引用。';
+      $('coverage').scrollIntoView({block:'start'});
+    });
+    action('删除整份原档',async()=>{
+      if(!confirm('删除这份原档及全部分块？同步后其他设备也会删除。'))return;
+      const stamp=state.stamp;
+      const items=await Promise.all(group.map(r=>{
+        const prev=state.items.find(x=>x.id===r.id);
+        return pack({id:r.id,time:Date.now(),deleted:true},prev.dirty?prev.prev:prev.version);
+      }));
+      if(stamp!==state.stamp)problem('档案已更新，请重新打开');
+      await update(items);resetHandoff();if(state.auto)await sync();originalList();
+    });
+    root.append(card);
+  }
+}
+
+handle('memoryText',()=>{
+  const rows=records.filter(r=>r.kind!=='对话'&&!r.turn);
+  if(!rows.length)problem('请先收录偏好、项目或工具笔记');
+  if(!confirm('将导出 '+rows.length+' 条偏好、项目和工具笔记的完整文字，可能包含隐私。确认下载明文？'))return;
+  const a=node('a');a.download='shiji-memory.txt';
+  a.href=URL.createObjectURL(new Blob([rows.map(r=>'['+r.kind+'] '+r.title+'\n'+r.text).join('\n\n')],{type:'text/plain;charset=utf-8'}));
+  document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+});
 function screen(out){
+  if(out)originalList();
   $('tabIn').setAttribute('aria-pressed',!out);$('tabOut').setAttribute('aria-pressed',out);
   $('fromAI').hidden=out;$('toAI').hidden=!out;
 }
@@ -14,6 +123,7 @@ function start(out=false){
 }
 $('panel').addEventListener('close',()=>{
   session++;batch=[];encrypted=null;
+  $('originalList').replaceChildren();
   $('zipPassword').value=$('pasted').value=$('sourceFile').value='';
   $('reviewCards').replaceChildren();
 });
@@ -122,6 +232,7 @@ function parseJSON(data,rows,source){
   for(const o of list){
     if(!o||typeof o!=='object')continue;
     if(o.mapping&&typeof o.mapping==='object'){
+      if(o.is_do_not_remember){source.add('已排除不记忆对话');continue}
       add(rows,chatGPT(o),o.title,'ChatGPT',o.update_time||o.create_time);source.add('ChatGPT · 当前分支');
     }else if(Array.isArray(o.chat_messages)){
       add(rows,o.chat_messages.map(m=>message(m?.sender,str(m?.text)||m?.content)).filter(Boolean).join('\n\n'),o.name,'Claude',o.updated_at||o.created_at);source.add('Claude');
@@ -159,7 +270,7 @@ function parseText(text,name,rows,source){
   }
   parseJSON(data,rows,source);
 }
-async function readZip(file,rows,source){
+async function readZip(file,rows,source,originals){
   if(!window.zip)problem('ZIP 组件未加载，请刷新重试');
   const reader=new zip.ZipReader(new zip.BlobReader(file),{useWebWorkers:false});
   try{
@@ -168,6 +279,7 @@ async function readZip(file,rows,source){
       if(++count>30000)problem('压缩包文件过多，请先提取对话 JSON');
       if(e.directory||/(^|\/)__MACOSX\//.test(e.filename))continue;
       const name=e.filename.split('/').pop();
+      if(originals){if(/^conversations?(?:[-_]\d+)?\.json$/i.test(name))targets.push(e);continue}
       if(/^(?:conversations?(?:[-_]\d+)?|MyActivity|我的活动|我的活動|memories|gemini|chat_history)\.json$|\.shiji$/i.test(name)||/gemini.*\.json$/i.test(e.filename)||/^(MyActivity|我的活动|我的活動)\.html$/i.test(name))targets.push(e);
     }
     if(!targets.length)problem('未找到支持的对话 JSON 或拾记备份。请解压后单独选择对应 JSON');
@@ -183,7 +295,9 @@ async function readZip(file,rows,source){
         chunks.push(chunk);
       }});
       await e.getData(sink,{checkSignature:true,useWebWorkers:false});
-      parseText(await new Blob(chunks).text(),e.filename,rows,source);
+      const content=await new Blob(chunks).text();
+      if(originals){for(const c of [].concat(JSON.parse(content)))originals.push(c)}
+      else parseText(content,e.filename,rows,source);
     }
   }finally{await reader.close()}
 }
@@ -206,18 +320,21 @@ $('sourceFile').onchange=async()=>{
   finally{$('chooseZip').disabled=false;$('fileStatus').textContent='只处理可识别的文字，附件和其他文件会跳过。'}
 };
 handle('openArchive',async()=>{
-  const s=session,data=encrypted,k=await unlock($('zipPassword').value,data.head),rows=[];
+  const s=session,data=encrypted,k=await unlock($('zipPassword').value,data.head),rows=[],parts=[];
   for(const item of data.items){
     const r=await readRecord(k,item);
-    if(!r.deleted)rows.push(r);
+    if(!r.deleted)(r.original?parts:rows).push(r);
   }
+  for(const group of groupsOf(parts)){await rebuild(group);rows.push(originalRow(group))}
   if(s===session){$('zipPassword').value='';review(rows,'拾记加密备份')}
 });
 function signature(r){
+  if(r.group)return r.group[0].original.hash;
   return JSON.stringify([r.kind,r.title,r.space,r.turn,r.text.trim().replace(/\r\n?/g,'\n')]);
 }
 function dedup(rows){
   const seen=new Set(records.map(signature));
+  for(const g of groupsOf(originalParts))if(g.length===g[0].original.total)seen.add(g[0].original.hash);
   return rows.filter(r=>{
     const sig=signature(r);
     if(seen.has(sig))return false;
@@ -228,7 +345,7 @@ function review(rows,source,exporting=false){
   if(!rows.length)problem('没有可用文字，请检查来源格式或先收录记录');
   mode=exporting?'export':'import';
   const unique=exporting?rows:dedup(rows);
-  batch=unique.map(({kind,title,text,space,time,turn})=>({kind,title,text,space,time,turn,checked:!exporting}));
+  batch=unique.map(({kind,title,text,space,time,turn,group})=>({kind,title,text,space,time,turn,group,checked:!exporting&&!group}));
   $('originNote').textContent=exporting?'只勾选允许带走的记录，导出内容没有加密。':source+'。提取 '+rows.length+' 条，已跳过 '+(rows.length-batch.length)+' 条重复记录。点击摘要查看全文。';
   displayLimit=30;$('commitImports').textContent=exporting?'导出所选明文 ZIP':'确认导入';
   redraw();panel('review',exporting?'选择导出内容':'预览导入');
@@ -245,7 +362,7 @@ function redraw(){
     box.type='checkbox';box.checked=r.checked;
     box.onchange=()=>{r.checked=box.checked;count()};
     label.append(box,node('span',r.title));head.append(label);
-    if(mode==='import'){
+    if(mode==='import'&&!r.group){
       const sel=node('select');sel.setAttribute('aria-label','记录分类');
       kinds.forEach(k=>sel.append(new Option(k,k)));sel.value=r.kind;sel.onchange=()=>r.kind=sel.value;
       head.append(sel);
@@ -277,14 +394,15 @@ async function archive(entries,name){
   toast('请在下载列表核对 ZIP 文件');
 }
 handle('secureZip',async()=>{
-  if(!records.length)problem('本机还没有可备份的记录');
-  if(records.length>MAX_RECORDS)problem('记录超过 5000 条，请在同步与备份中下载原始备份');
+  if(!records.length&&!originalParts.length)problem('本机还没有可备份的记录');
+  if(records.length+originalParts.length>MAX_RECORDS)problem('记录超过 5000 条，请在同步与备份中下载原始备份');
   await archive([['archive.shiji',JSON.stringify(backupData())],['README.txt','在拾记的记忆迁移中心选择本 ZIP，输入备份时的口令。也可解压后，用拾记离线阅读器打开 archive.shiji。此备份不含连接凭据。']],'encrypted');
 });
 handle('portableZip',()=>review(records,'',true));
 handle('commitImports',async()=>{
   const rows=batch.filter(r=>r.checked).map(({checked,...r})=>r);
   if(!rows.length)return;
+  if(rows.some(r=>r.group)&&!confirm('保存勾选的完整原档？包含全部分支、包内个人资料及不记忆对话，仅用于加密存档。'))return;
   if(mode==='export'){
     if(rows.length>MAX_RECORDS)problem('一次最多导出 5000 条');
     if(!confirm('将生成含 '+rows.length+' 条记录的明文 ZIP。拿到文件的人都可以阅读，确定继续？'))return;
@@ -300,11 +418,16 @@ handle('commitImports',async()=>{
   const s=session,pending=[];
   for(const r of dedup(rows)){
     if(s!==session)return;
-    pending.push(await pack({...r,id:uid()}));
+    if(r.group){
+      for(const part of r.group){
+        if(originalParts.some(v=>v.original.hash===part.original.hash&&v.original.index===part.original.index))continue;
+        pending.push(await pack({...part,id:uid()}));
+      }
+    }else pending.push(await pack({...r,id:uid()}));
   }
   if(s!==session)return;
   if(pending.length)await update(pending);
-  closePanel();filter='全部';$('query').value='';render();toast('已在本机保存 '+pending.length+' 条，未覆盖原记录');
+  closePanel();filter='全部';$('query').value='';render();toast(rows.some(r=>r.group)?'已加密保存，请在「导出档案」查看原档':'已在本机保存 '+pending.length+' 条，未覆盖原记录');
   if(state.auto&&pending.length)await sync();
 });
 // Only explicit per-message deliveries enter this export. Notes cannot be reconstructed.
@@ -323,7 +446,9 @@ function transcriptBundle(){
   for(const [cid,list] of groups){
     list.sort((a,b)=>a.sequence-b.sequence||String(a.timestamp).localeCompare(String(b.timestamp)));
     const mapping=Object.create(null),bySource=new Map(),gaps=[],revisions=[],missingParents=[];
-    const root='shiji-root';
+    let root='shiji-root';
+    const ids=new Set(list.map(t=>t.id));
+    while(ids.has(root))root+='-';
     mapping[root]={id:root,parent:null,message:null,children:[]};
     let previous=root,expected=1;
     for(const [i,t] of list.entries()){
@@ -331,11 +456,13 @@ function transcriptBundle(){
       if(t.sequence<expected||bySource.has(t.id))revisions.push(t.sequence);
       expected=Math.max(expected,t.sequence+1);
       if(t.parent_id&&!bySource.has(t.parent_id))missingParents.push(t.sequence);
-      const id='msg-'+(i+1),parent=t.parent_id?(bySource.get(t.parent_id)||root):previous;
+      let id=t.id;
+      if(Object.hasOwn(mapping,id)){id='shiji-revision-'+(i+1);while(ids.has(id)||Object.hasOwn(mapping,id))id+='-'}
+      const parent=t.parent_id?(bySource.get(t.parent_id)||root):previous;
       mapping[id]={id,parent,children:[],message:{id,author:{role:t.role,name:null,metadata:{}},
         create_time:t.timestamp?Date.parse(t.timestamp)/1000:null,update_time:null,
         content:{content_type:'text',parts:[t.text]},status:'finished_successfully',end_turn:null,
-        weight:1,recipient:'all',metadata:{source_message_id:t.id,sequence:t.sequence,model_slug:t.model,attachment_names:t.attachments}}};
+        weight:1,recipient:'all',metadata:{source_message_id:t.id,source_parent_id:t.parent_id,derived_parent:!t.parent_id||!bySource.has(t.parent_id),sequence:t.sequence,model_slug:t.model,attachment_names:t.attachments}}};
       mapping[parent].children.push(id);bySource.set(t.id,id);previous=id;
     }
     const times=list.filter(t=>t.timestamp).map(t=>Date.parse(t.timestamp)/1000);
@@ -357,7 +484,9 @@ function renderHandoff(){
   $('handoffCount').textContent='已选 '+selected.length+' 段 · '+selected.reduce((sum,c)=>sum+c.messages.length,0)+' 条原文';
   $('toJSON').disabled=$('toText').disabled=!selected.length;
 }
-function prepareHandoff(bundle){
+function prepareHandoff(bundle,fromFile=false){
+  $('toText').hidden=fromFile;
+  $('downloadChats').hidden=fromFile||!bundle.report.messages;
   handoffStamp=state.stamp;
   handoff=bundle.originals.map((c,i)=>({...c,checked:false,report:bundle.report.details[i],view:bundle.conversations[i]}));
   $('handoffList').replaceChildren();
@@ -433,12 +562,21 @@ async function checkArchive(){
 handle('checkChats',checkArchive);
 handle('downloadChats',async()=>{
   const {report,originals,conversations}=transcriptBundle();
+  if(handoffStamp!==state.stamp)problem('请重新核对原文');
   if(!report.messages||busy)problem('请先重新核对收件箱');
   if(!confirm('导出所有已收到的 '+report.messages+' 条逐条原文？ZIP 为明文，包含已收到的历史修改版本。'))return;
   const escape=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
   const html='<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>拾记对话原文</title><style>body{max-width:750px;margin:auto;padding:1rem;font:16px/1.7 sans-serif}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}article{border-bottom:1px solid #ddd;padding:10px}</style>'+
     originals.map(c=>'<h2>'+escape(c.title)+'</h2>'+c.messages.map(m=>'<article><b>'+m.sequence+' · '+(m.role==='user'?'我':'AI')+'</b> '+escape(m.timestamp||'时间未知')+'<pre>'+escape(m.text)+'</pre></article>').join('')).join('');
-  await archive([['conversations.json',JSON.stringify(conversations)],['shiji-originals.json',JSON.stringify(originals)],['coverage.json',JSON.stringify(report)],['chat.html',html],['README.txt','拾记生成的非官方文本档案。原始字段在 shiji-originals.json，检查缺口请看 coverage.json。conversations.json 为转换视图，节点编号和部分父子关系由拾记生成。chat.html 可离线阅读。第三方平台未必接受。']],'chats');
+  const entries=[['conversations.json',JSON.stringify(conversations)],['shiji-originals.json',JSON.stringify(originals)],['coverage.json',JSON.stringify(report)],['chat.html',html],['README.txt','拾记生成的非官方文本档案。原始字段在 shiji-originals.json，检查缺口请看 coverage.json。conversations.json 为转换视图，优先保留来源编号，重复编号另存，无父编号时仅为阅读按顺序连接，标明 derived_parent。chat.html 可离线阅读。第三方平台未必接受。']];
+  entries.push(['index.html',html]);
+  const manifest={version:1,manifest_file:'export_manifest.json',logical_files:{},export_files:[]};
+  for(const [path,content] of entries){
+    manifest.export_files.push({path,size_bytes:enc.encode(content).length});
+    manifest.logical_files[path]={files:[path],sharded:false};
+  }
+  entries.push(['export_manifest.json',JSON.stringify(manifest)]);
+  await archive(entries,'chats');
 });
 
 // Read local Shiji backups without importing, synchronizing, or deduplicating them.

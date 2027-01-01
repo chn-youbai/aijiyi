@@ -2,6 +2,7 @@
 const $=id=>document.getElementById(id);
 const uid=()=>crypto.randomUUID(), enc=new TextEncoder();
 const kinds=['对话','偏好','项目','工具'];
+let originalParts=[];
 let db,state,key,token,records=[],filter='全部',limit=30,editing,chosen,backup;
 let busy=false,toastTimer,hiddenSince,starting,header;
 const problem=m=>{throw new Error(m)};
@@ -64,6 +65,11 @@ function validTurn(t){
 async function readRecord(k,row){
   const o=await unseal(k,row.id+row.version,row.box);
   if((o.turn&&!validTurn(o.turn))||o.id!==row.id||(!o.deleted&&(!kinds.includes(o.kind)||!['text','title','space'].every(x=>typeof o[x]==='string'))))problem('档案格式异常');
+  if(o.original){
+    const a=o.original;
+    if(!/^[a-f0-9]{64}$/.test(a.hash)||!Number.isInteger(a.index)||!Number.isInteger(a.total)||a.total>48||a.index<0||a.index>=a.total||
+       typeof a.name!=='string'||!/^([^/\\]+)\.(zip|json)$/i.test(a.name)||typeof a.data!=='string'||a.data.length>700000)problem('原档分块格式异常');
+  }
   return o;
 }
 function initDB(){
@@ -166,11 +172,12 @@ handle('enter',async()=>{
   }finally{starting=false}
 });
 async function refresh(){
-  const fresh=[];
+  const fresh=[],parts=[];
   for(const row of state.items){
     const rec=await readRecord(key,row);
-    if(!rec.deleted)fresh.push({...rec,version:row.version,dirty:row.dirty});
+    if(!rec.deleted)(rec.original?parts:fresh).push({...rec,version:row.version,dirty:row.dirty});
   }
+  originalParts=parts;
   records=fresh.sort((a,b)=>b.time-a.time);
   render();showStatus();
 }
@@ -264,12 +271,18 @@ function render(){
     tab.onclick=()=>{filter=f;limit=30;render()};$('filters').append(tab);
   }
   const result=records.filter(r=>(filter==='全部'||r.kind===filter)&&matches(r,q));
-  $('count').textContent='共 '+result.length+' 条';
+  const saved=new Set(originalParts.map(r=>r.original.hash)).size;
+  $('count').textContent='共 '+result.length+' 条'+(saved?' · '+saved+' 份原档':'');
   $('list').replaceChildren();
   if(!result.length){
     const none=node('div','','blank');
     none.append(node('b',records.length?'没有匹配的记录':'收录第一段对话'),
       node('p',records.length?'试试其他分类或关键词。':'复制 ChatGPT 里的文字，再点上方「收录对话」。长对话可先复制整理提示词。'));
+    if(saved&&!records.length){
+      none.replaceChildren(node('b','已加密保存 '+saved+' 份原档'),node('p','原档单独保管。在记忆迁移中心打开「导出档案」，可下载原文件或选取对话。'));
+      const open=node('button','查看原档','primary');
+      open.onclick=()=>{$('migrate').click();$('tabOut').click()};none.append(open);
+    }
     $('list').append(none);
   }
   for(const r of result.slice(0,limit)){
@@ -359,7 +372,7 @@ $('auto').onchange=async()=>{
   finally{busy=false}
 };
 function backupData(){
-  const live=new Set(records.map(r=>r.id));
+  const live=new Set([...records,...originalParts].map(r=>r.id));
   const items=state.items.filter(row=>live.has(row.id)).map(({id,version,box})=>({id,version,box}));
   return {format:'shiji-v1',head:state.head,items};
 }
@@ -392,8 +405,8 @@ handle('fileText',()=>pick('text'));
 handle('restore',()=>pick('backup'));
 handle('merge',async()=>{
   const other=await unlock($('oldPass').value,backup.head);
-  const fingerprint=r=>JSON.stringify([r.kind,r.title,r.space,r.text,r.turn]);
-  const have=new Set(records.map(fingerprint)),rows=[];
+  const fingerprint=r=>r.original?r.original.hash+":"+r.original.index:JSON.stringify([r.kind,r.title,r.space,r.text,r.turn]);
+  const have=new Set([...records,...originalParts].map(fingerprint)),rows=[];
   for(const row of backup.items){
     const r=await readRecord(other,row);
     if(!r.deleted&&!have.has(fingerprint(r))){

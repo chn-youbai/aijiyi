@@ -60,13 +60,22 @@
 <textarea id="pasted" aria-label="粘贴记忆" placeholder="支持整理后的回答或普通文本"></textarea>
 <button class="full" id="parsePaste">预览并分类</button>
 <hr>
-<div class="row"><h3>导入对话或备份</h3><button id="chooseZip" class="primary end">＋ 选择文件</button></div>
+<h3>ChatGPT 完整原档</h3>
+<p>保留全部消息、分支和包内附件。单个文件上限 24 MiB。完整原档单独加密，不参与 AI 分享或记忆摘要。</p>
+<button class="primary full" id="pickOriginal">保存完整原档 · ZIP / JSON</button>
+<input id="originalFile" hidden type="file" accept=".zip,.json,application/zip,application/json">
+<small>整包可能含账户资料和临时对话。只想留几段文字，请用下方入口。</small><hr>
+<div class="row"><h3>导入文字笔记或备份</h3><button id="chooseZip" class="primary end">＋ 选择文件</button></div>
 <p>可选 ChatGPT、Claude 对话 JSON、Gemini 活动 JSON / HTML，或包含这些文件的 ZIP。也支持拾记备份和 TXT、Markdown。</p>
 
 <input id="sourceFile" hidden type="file" accept=".zip,.json,.shiji,.txt,.md,.html,application/zip,application/json,text/html">
 <small id="fileStatus" role="status">仅在本机解析文字。确认导入后按同步设置保存。仅导入有权携带的资料。</small>
 </div>
 <div id="toAI" hidden>
+<h3>已保存的完整原档</h3><div id="originalList"></div>
+<small>要尝试 Gemini 导入对话，请使用受支持服务的原始 ZIP。下载原文件会保留其中的个人资料。</small><hr>
+<button id="memoryText" class="full">下载记忆摘要 · TXT</button>
+<small>仅整理已保存的偏好、项目和工具笔记，不包含原档或逐条聊天。下载后请核对隐私。</small><hr>
 <button class="primary full" id="gemStart">带到 Gemini · 检查已有 ZIP</button>
 <small>拾记 ZIP 用于本地备份。请勿直接上传到 Gemini 的「导入对话」。</small><hr>
 <h3>带到新 ChatGPT 工作区</h3>

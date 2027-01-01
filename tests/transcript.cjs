@@ -46,6 +46,8 @@ r=json.loads(z.read('coverage.json'))
 assert r['details'][0]['missing_sequences']==[[3,3]]
 assert len(json.loads(z.read('conversations.json'))[0]['mapping'])==13
 assert b'&lt;code&gt;' in z.read('chat.html')
+assert json.loads(z.read("export_manifest.json"))["version"]==1 and z.read("index.html")==z.read("chat.html")
+assert "m0" in json.loads(z.read("conversations.json"))[0]["mapping"]
 print(z.read('shiji-originals.json').decode())`,path]);
  const actual=JSON.parse(result)[0].messages;
  messages.forEach((m,i)=>{for(const k of Object.keys(m))assert.equal(actual[i][k],m[k])});
