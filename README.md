@@ -75,3 +75,11 @@ node --use-env-proxy send.mjs "本次讨论" < permitted-note.txt
 Dot 的对话 ZIP 含导出清单、离线页面及原始投递字段。转换视图优先使用源消息 ID，缺少父 ID 时用顺序构造阅读路径并标记 derived_parent。不能保证第三方接受生成的包。导出只覆盖已实际收到的消息。
 
 运行 node build.mjs 和 node recovery.mjs 后，用 node tests/original.cjs 检查分片、多分支、排除标记、原档字节一致性和加密恢复。可附加本地测试 ZIP 绝对路径，测试只访问本机模拟服务。
+
+## V9.1 生成 Gemini 导入 ZIP
+
+进入「记忆迁移中心 → 导出档案 → 生成 Gemini 导入 ZIP」。先用虚构测试包试导入，确认 Gemini 中出现「拾记迁移测试」和两条消息。支持从本机、拾记通用明文 ZIP 和 Dot 对话 ZIP 选取记录。若有新投递，先在首页完成同步。
+
+生成的明文包根目录仅有 conversations.json。ChatGPT 格式使用 mapping，Claude 格式使用 chat_messages。导出使用转换编号，消息按照收到的顺序排列，缺失父关系时按顺序衔接。Claude 格式需要时间。笔记以单条有标注的用户消息保存，不还原未知原文。仅用于迁移文字，不含附件文件、账户配置或上传凭据。导入 Google 前请核实权限。Google 未公开转换包验收规则，需在目标账户验证。参见 [Gemini 帮助](https://support.google.com/gemini/answer/16868299?hl=zh-Hans)。
+
+使用合成数据运行 node tests/transcript.cjs。指定 SAMPLE_DIR 目录可重建两个公开测试包，发布前核对只有示例文字。

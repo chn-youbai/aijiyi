@@ -40,6 +40,33 @@ let b;
  const extracted=await p.inputValue('#gemText');
  for(const m of messages)assert(extracted.includes(m.text));
  console.log('Gemini local reader preserved all turns');
+ async function generated(button,format){
+   await p.selectOption('#gemFormat',format);
+   const wait=p.waitForEvent('download');await p.click(button);const download=await wait;
+   if(button==='#gemSample'&&process.env.SAMPLE_DIR)await download.saveAs(process.env.SAMPLE_DIR+'/'+format+'-test.zip');
+   const raw=require('node:child_process').execFileSync('python3',['-c',`import sys,zipfile,json
+z=zipfile.ZipFile(sys.argv[1])
+assert z.namelist()==['conversations.json'] and z.testzip() is None
+print(z.read('conversations.json').decode())`,await download.path()]);
+   const data=JSON.parse(raw);assert.equal(data.length,1);
+   const c=data[0];
+   if(format==='claude')return c.chat_messages.map(m=>[m.sender==='human'?'user':m.sender,m.text]);
+   const turns=[];let n=c.mapping[c.current_node];
+   while(n.message){
+     turns.unshift([n.message.author.role,n.message.content.parts[0]]);
+     const prev=c.mapping[n.parent];assert(prev.children.includes(n.id));n=prev;
+     assert(turns.length<=messages.length);
+   }
+   return turns;
+ }
+ for(const format of ['chatgpt','claude']){
+   assert.deepEqual(await generated('#gemBuild',format),messages.map(m=>[m.role,m.text]));
+   const sample=await generated('#gemSample',format);
+   assert.equal(sample.length,2);assert(!JSON.stringify(sample).includes('你好'));
+ }
+ await p.click('#gemLocal');await p.check('#gemChoices input');
+ assert.deepEqual(await generated('#gemBuild','chatgpt'),messages.map(m=>[m.role,m.text]));
+ console.log('Both Gemini ZIP formats, sample isolation and local grouping verified');
  const result=require('node:child_process').execFileSync('python3',['-c',`import sys,zipfile,json
 z=zipfile.ZipFile(sys.argv[1])
 r=json.loads(z.read('coverage.json'))

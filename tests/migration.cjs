@@ -58,6 +58,14 @@ assert len(json.loads(b.read('memories.json'))['records'])==4 and b'safe answer'
  assert.match(await p.innerText('#gemInfo'),/通用资料包/);
  assert.equal(await p.inputValue('#gemText'),'');
  await p.fill('#gemSearch','先给结论');await p.check('#gemChoices input');
+ await download(p,'#gemBuild','converted.zip');
+ run(`import json,zipfile
+z=zipfile.ZipFile('converted.zip')
+assert z.namelist()==['conversations.json']
+c,=json.loads(z.read('conversations.json'))
+assert c['title'].startswith('[拾记笔记]') and len(c['mapping'])==2
+assert '先给结论' in str(c) and 'safe answer' not in str(c)
+assert c['mapping'][c['current_node']]['message']['author']['role']=='user'`);
  assert.match(await p.inputValue('#gemText'),/先给结论/);
  await download(p,'#gemDownload','gem.txt');
  assert(!fs.readFileSync(temp+'/gem.txt','utf8').includes('safe answer'));

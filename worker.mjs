@@ -150,6 +150,6 @@ export default {async fetch(req,env){
   const item=Object.hasOwn(ASSETS,url.pathname)&&ASSETS[url.pathname];
   if(!item||!['GET','HEAD'].includes(req.method)) return new Response('Not found',{status:404,headers});
   const [type,body]=item;
-  const content=type==='image/png'?Uint8Array.from(atob(body),c=>c.charCodeAt(0)):body;
-  return new Response(req.method==='HEAD'?null:content,{headers:{...headers,'Content-Type':type,'Cache-Control':'no-cache'}});
+  const content=(type==='image/png'||type==='application/zip')?Uint8Array.from(atob(body),c=>c.charCodeAt(0)):body;
+  return new Response(req.method==='HEAD'?null:content,{headers:{...headers,'Content-Type':type,'Cache-Control':'no-cache',...(type==='application/zip'?{'Content-Disposition':'attachment; filename="'+url.pathname.slice(1)+'"'}:{})}});
 }};

@@ -579,10 +579,106 @@ handle('downloadChats',async()=>{
   await archive(entries,'chats');
 });
 
+// Generate a minimal text-only interchange ZIP. No account profile or vault metadata.
+function gemSources(rows){
+  const out=[],groups=new Map();
+  for(const r of rows){
+    if(!r.turn){
+      out.push({title:r.title,kind:r.kind,text:r.text,time:r.time,id:r.id});
+      continue;
+    }
+    if(!validTurn(r.turn))problem('原文记录缺少会话或顺序信息');
+    const t=r.turn;
+    if(!groups.has(t.conversation_id))groups.set(t.conversation_id,[]);
+    groups.get(t.conversation_id).push({...t,text:r.text});
+  }
+  for(const [cid,messages] of groups){
+    messages.sort((a,b)=>a.sequence-b.sequence||String(a.timestamp).localeCompare(String(b.timestamp)));
+    out.unshift(gemThread({conversation_id:cid,title:messages.at(-1).title,messages}));
+  }
+  return out;
+}
+function gemThread(c){
+  if(!str(c?.title)||!Array.isArray(c.messages)||!c.messages.length)problem('对话字段缺失');
+  const text=c.messages.map(m=>{
+    if(!['assistant','user'].includes(m?.role)||typeof m.text!=='string')problem('消息格式异常');
+    return (m.role==='user'?'我':'AI')+(str(m.timestamp)?' · '+m.timestamp:'')+'\n'+m.text;
+  }).join('\n\n');
+  const gap=c.messages.some((m,i)=>m.sequence!=null&&m.sequence!==i+1);
+  return {title:c.title,kind:'对话',id:c.conversation_id,messages:c.messages,text,gap};
+}
+async function exchangeId(value){
+  const h=await checksum(enc.encode(JSON.stringify(value)));
+  return h.slice(0,8)+'-'+h.slice(8,12)+'-8'+h.slice(13,16)+'-a'+h.slice(17,20)+'-'+h.slice(20,32);
+}
+async function gemData(rows,format){
+  const result=[],seen=new Set();
+  for(const r of rows){
+    const note=!r.messages;
+    const title=note?'[拾记笔记] '+r.title:r.title;
+    const list=r.messages||[{role:'user',text:'[拾记笔记 · '+r.kind+']\n'+r.text,timestamp:r.time}];
+    if(!list.some(m=>m.text.trim()))problem('有会话缺少可导出的文字，请取消勾选');
+    const cid=await exchangeId(['shiji',note,r.id||[title,r.time,r.text]]);
+    if(seen.has(cid))problem('所选会话编号重复，请分批导出');
+    seen.add(cid);
+    const root=await exchangeId([cid,'root']),mapping=Object.create(null),chat_messages=[],ids=new Map();
+    mapping[root]={id:root,message:null,parent:null,children:[]};
+    let previous=root,min=Infinity,max=-Infinity;
+    for(const [i,m] of list.entries()){
+      const ms=typeof m.timestamp==='number'?m.timestamp:Date.parse(m.timestamp);
+      const time=Number.isFinite(ms)&&Math.abs(ms)<=8640000000000000?ms/1000:null;
+      if(time!==null){min=Math.min(min,time);max=Math.max(max,time)}
+      const id=await exchangeId([cid,m.id||null,m.sequence??i,i]);
+      const parent=ids.get(m.parent_id)||previous;
+      const iso=time===null?null:new Date(ms).toISOString();
+      if(format==='claude'&&!iso)problem('部分消息缺少时间，请选 ChatGPT 格式，保留未知时间');
+      if(format==='claude'){
+        chat_messages.push({uuid:id,sender:m.role==='user'?'human':'assistant',text:m.text,created_at:iso,updated_at:iso,
+          content:[{type:'text',text:m.text}],attachments:[],files:[]});
+      }else{
+        mapping[id]={id,parent,children:[],message:{id,author:{role:m.role,name:null,metadata:{}},create_time:time,update_time:null,
+          content:{content_type:'text',parts:[m.text]},status:'finished_successfully',end_turn:m.role==='assistant'?true:null,
+          weight:1,metadata:{},recipient:'all'}};
+        mapping[parent].children.push(id);
+      }
+      if(m.id)ids.set(m.id,id);
+      previous=id;
+    }
+    if(format==='claude')result.push({uuid:cid,name:title,summary:'',created_at:new Date(min*1000).toISOString(),
+      updated_at:new Date(max*1000).toISOString(),chat_messages});
+    else result.push({title,id:cid,conversation_id:cid,create_time:Number.isFinite(min)?min:null,
+      update_time:Number.isFinite(max)?max:null,current_node:previous,mapping,is_archived:false});
+  }
+  return result;
+}
+async function gemExport(rows,sample){
+  if(!rows.length)problem('请先勾选要带走的会话');
+  const format=$('gemFormat').value;
+  const notes=rows.filter(r=>!r.messages).length;
+  if(!sample&&!confirm('导出 '+rows.length+' 段明文，其中 '+notes+' 条笔记作为单条用户消息。包含勾选的完整原文，不含附件及下方编辑。上传后 Google 可能用于训练。继续？'))return;
+  const data=await gemData(rows,format);
+  const json=JSON.stringify(data);
+  if(enc.encode(json).length>MAX)problem('对话 JSON 超过 64 MiB，请分批勾选');
+  await archive([['conversations.json',json]],'gemini-'+format+(sample?'-test':''));
+  $('gemResult').textContent=sample?'在 Gemini 的「导入对话」添加测试 ZIP，确认能搜到「拾记迁移测试」并看到两条消息。':'请在 Gemini 的「导入对话」添加刚下载的 ZIP，核对 '+data.length+' 段对话。';
+}
+handle('gemBuild',()=>gemExport(gemRows.filter(r=>r.checked),false));
+handle('gemSample',()=>gemExport([gemThread({title:'拾记迁移测试',conversation_id:'sample-v1',messages:[
+  {role:'user',text:'这是一条迁移测试消息。',timestamp:'2025-01-01T10:00:00Z'},
+  {role:'assistant',text:'这是测试回复。两条消息均可见说明本次测试成功。',timestamp:'2025-01-01T10:00:02Z'}
+]})],true));
+handle('gemAll',()=>{
+  const q=$('gemSearch').value.toLowerCase().trim();
+  const visible=gemRows.filter(r=>!q||r.title.toLowerCase().includes(q)||r.text.toLowerCase().includes(q));
+  const check=visible.some(r=>!r.checked);
+  for(const r of visible)r.checked=check;
+  gemList();gemPreview();
+});
+
 // Read local Shiji backups without importing, synchronizing, or deduplicating them.
 let gemRows=[],gemRequest=0;
 function gemClear(){
-  gemRequest++;gemRows=[];
+  gemRequest++;gemRows=[];$('gemResult').textContent='';
   $('gemResults').hidden=true;$('gemChoices').replaceChildren();
   for(const id of ['gemSearch','gemText','gemFile'])$(id).value='';
   $('gemInfo').textContent='';
@@ -592,10 +688,10 @@ handle('gemStart',()=>{gemClear();panel('gemini','带到 Gemini')});
 handle('gemReturn',()=>{gemClear();start(true)});
 handle('gemZip',()=>{$('gemFile').value='';$('gemFile').click()});
 handle('gemLocal',()=>{gemClear();showGemRows(records,'本机记录')});
-function showGemRows(rows,label){
+function showGemRows(rows,label,threads=false){
   if(!rows.length)problem('没有可用文字');
-  gemRows=rows.map(r=>({title:r.title,kind:r.kind,text:r.text,checked:false}));
-  $('gemInfo').textContent=label+' · '+rows.length+' 项。仅在本机读取，不会导入或上传。';
+  gemRows=(threads?rows:gemSources(rows)).map(r=>({...r,checked:false}));
+  $('gemInfo').textContent=label+' · '+gemRows.length+' 项。仅在本机读取，不会导入或上传。';
   $('gemResults').hidden=false;gemList();gemPreview();
 }
 function gemList(){
@@ -605,7 +701,7 @@ function gemList(){
     if(q&&!r.title.toLowerCase().includes(q)&&!r.text.toLowerCase().includes(q))continue;
     const label=node('label','','choice row'),box=node('input');box.type='checkbox';box.checked=r.checked;
     box.onchange=()=>{r.checked=box.checked;gemPreview()};
-    label.append(box,node('span',r.kind+' · '+r.title));$('gemChoices').append(label);
+    label.append(box,node('span',(r.messages?r.messages.length+' 条原文'+(r.gap?' · 序号不连续':''):'笔记')+' · '+r.title));$('gemChoices').append(label);
   }
 }
 $('gemSearch').oninput=gemList;
@@ -613,7 +709,7 @@ function gemPreview(){
   const selected=gemRows.filter(r=>r.checked);
   $('gemCount').textContent='已选 '+selected.length+' 项（包括筛选隐藏项）';
   $('gemText').value=selected.map(r=>'【'+r.kind+'】'+r.title+'\n'+r.text).join('\n\n');
-  $('gemDownload').disabled=!selected.length;
+  $('gemBuild').disabled=$('gemDownload').disabled=!selected.length;
 }
 handle('gemCopy',async()=>{
   const value=$('gemText').value;
@@ -660,15 +756,8 @@ $('gemFile').onchange=async()=>{
         showGemRows(rows,'拾记通用资料包 · memories.json');
       }else{
         if(!Array.isArray(data)||data.length>MAX_RECORDS)problem('对话格式或数量不支持');
-        const rows=data.map(c=>{
-          if(!str(c?.title)||!Array.isArray(c.messages))problem('对话字段缺失');
-          const text=c.messages.map(m=>{
-            if(!['assistant','user'].includes(m?.role)||typeof m.text!=='string')problem('消息格式异常');
-            return (m.role==='user'?'我':'AI')+(str(m.timestamp)?' · '+m.timestamp:'')+'\n'+m.text;
-          }).join('\n\n');
-          return {title:c.title,kind:'对话',text};
-        });
-        showGemRows(rows,'拾记对话包 · shiji-originals.json');
+        const rows=data.map(gemThread);
+        showGemRows(rows,'拾记对话包 · shiji-originals.json',true);
       }
     }finally{await reader.close()}
   }catch(e){
