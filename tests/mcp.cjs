@@ -4,7 +4,7 @@ const {StreamableHTTPClientTransport}=require('@modelcontextprotocol/sdk/client/
 let b;
 (async()=>{
   await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port;
-  b=await pw.chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});
+  b=await pw.chromium.launch({executablePath:process.env.CHROMIUM||'/usr/bin/chromium',args:['--no-sandbox']});
   const p=await b.newPage({...pw.devices['Pixel 7']});p.setDefaultTimeout(5000);
   p.on('pageerror',e=>console.error(e));p.on('dialog',d=>d.accept());
   await p.goto(base);await p.fill('#code','a'.repeat(48));await p.click('#connect');

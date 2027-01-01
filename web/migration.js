@@ -143,13 +143,22 @@ function classify(s){
   return '对话';
 }
 const str=s=>typeof s==='string'?s:'';
+function cleanText(s){
+  const raw=typeof s==='string'?s:'';
+  const well=typeof raw.toWellFormed==='function'?raw.toWellFormed():
+    raw.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g,'\uFFFD');
+  return well.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,'');
+}
 function date(t){
   const n=typeof t==='number'?(t<1e11?t*1000:t):Date.parse(t);
   return Number.isFinite(n)&&n>0&&n<8640000000000000?n:Date.now();
 }
 function add(target,text,title,space,time,kind='对话'){
   if(!str(text).trim())return;
-  const name=(str(title).trim()||text.trim().split('\n')[0]).slice(0,160);
+  const rawName=(str(title).trim()||text.trim().split('\n')[0]).slice(0,160);
+  const name=typeof rawName.toWellFormed==='function'?rawName.toWellFormed():rawName;
+  const rawSpace=str(space).slice(0,80);
+  const safeSpace=typeof rawSpace.toWellFormed==='function'?rawSpace.toWellFormed():rawSpace;
   const parts=[];
   if(enc.encode(JSON.stringify(text)).length>775000){
     let buf='';
@@ -161,7 +170,7 @@ function add(target,text,title,space,time,kind='对话'){
   }else parts.push(text);
   parts.forEach((part,i)=>{
     if(target.length>=MAX_RECORDS)problem('记录超过 5000 条，请分批导入');
-    target.push({kind:kinds.includes(kind)?kind:'对话',title:name+(parts.length>1?' · '+(i+1)+'/'+parts.length:''),text:part,space:str(space).slice(0,80),time:date(time)});
+    target.push({kind:kinds.includes(kind)?kind:'对话',title:name+(parts.length>1?' · '+(i+1)+'/'+parts.length:''),text:part,space:safeSpace,time:date(time)});
   });
 }
 handle('parsePaste',()=>{
@@ -591,7 +600,7 @@ function gemSources(rows){
     if(!validTurn(r.turn))problem('原文记录缺少会话或顺序信息');
     const t=r.turn;
     if(!groups.has(t.conversation_id))groups.set(t.conversation_id,[]);
-    groups.get(t.conversation_id).push({...t,text:r.text});
+    groups.get(t.conversation_id).push({...t,text:r.text,fallbackTime:r.time});
   }
   for(const [cid,messages] of groups){
     messages.sort((a,b)=>a.sequence-b.sequence||String(a.timestamp).localeCompare(String(b.timestamp)));
@@ -603,36 +612,102 @@ function gemThread(c){
   if(!str(c?.title)||!Array.isArray(c.messages)||!c.messages.length)problem('对话字段缺失');
   const text=c.messages.map(m=>{
     if(!['assistant','user'].includes(m?.role)||typeof m.text!=='string')problem('消息格式异常');
-    return (m.role==='user'?'我':'AI')+(str(m.timestamp)?' · '+m.timestamp:'')+'\n'+m.text;
+    const body=m.text.trim()?m.text:(Array.isArray(m.attachments)&&m.attachments.length?'[附件: '+m.attachments.join('、')+']':m.text);
+    return (m.role==='user'?'我':'AI')+(str(m.timestamp)?' · '+m.timestamp:'')+'\n'+body;
   }).join('\n\n');
+  const time=c.messages.map(m=>m.timestamp??m.fallbackTime).find(v=>v!=null)??null;
   const gap=c.messages.some((m,i)=>m.sequence!=null&&m.sequence!==i+1);
-  return {title:c.title,kind:'对话',id:c.conversation_id,messages:c.messages,text,gap};
+  return {title:c.title,kind:'对话',id:c.conversation_id,messages:c.messages,text,gap,time};
 }
 async function exchangeId(value){
   const h=await checksum(enc.encode(JSON.stringify(value)));
   return h.slice(0,8)+'-'+h.slice(8,12)+'-8'+h.slice(13,16)+'-a'+h.slice(17,20)+'-'+h.slice(20,32);
 }
-async function gemData(rows,format){
+const noteReceipt='【拾记自动生成的归档说明】以上为拾记收录的资料，此条仅说明文件来源，不属于原始 AI 回复。';
+const missingAsk='【拾记自动生成的归档说明】此处原始用户消息未收录。';
+const missingReply='【拾记自动生成的归档说明】此处原始助手回复未收录。';
+function toSec(ts){
+  const ms=typeof ts==='number'?(ts<1e11?ts*1000:ts):(typeof ts==='string'&&ts.trim()?Date.parse(ts):NaN);
+  return Number.isFinite(ms)&&ms>=1000&&ms<=8640000000000000?Math.floor(ms/1000):null;
+}
+async function gemData(rows,format,forGemini=false){
   const result=[],seen=new Set();
-  for(const r of rows){
+  const nowSec=Math.max(1000,Math.floor(Date.now()/1000)-60);
+  for(const [rowIndex,r] of rows.entries()){
     const note=!r.messages;
-    const title=note?'[拾记笔记] '+r.title:r.title;
-    const list=r.messages||[{role:'user',text:'[拾记笔记 · '+r.kind+']\n'+r.text,timestamp:r.time}];
-    if(!list.some(m=>m.text.trim()))problem('有会话缺少可导出的文字，请取消勾选');
-    const cid=await exchangeId(['shiji',note,r.id||[title,r.time,r.text]]);
-    if(seen.has(cid))problem('所选会话编号重复，请分批导出');
+    const baseTitle=cleanText(str(r.title)).trim()||'未命名对话';
+    const title=note?'[拾记笔记] '+baseTitle:baseTitle;
+    let list;
+    if(note){
+      const body=cleanText(r.text);
+      if(!body.trim())problem('有会话缺少可导出的文字，请取消勾选');
+      list=[{role:'user',text:'[拾记笔记 · '+cleanText(r.kind)+']\n'+body,timestamp:r.time}];
+      if(forGemini)list.push({role:'assistant',text:noteReceipt,timestamp:null});
+    }else if(forGemini){
+      const deduped=[],bySeq=new Map();
+      for(const m of r.messages){
+        if(Number.isSafeInteger(m.sequence)&&m.sequence>0){
+          if(bySeq.has(m.sequence))deduped[bySeq.get(m.sequence)]=m;
+          else{bySeq.set(m.sequence,deduped.length);deduped.push(m)}
+        }else deduped.push(m);
+      }
+      const cleaned=deduped.map(m=>{
+        const raw=cleanText(m.text);
+        const text=raw.trim()?raw:(Array.isArray(m.attachments)&&m.attachments.length?'[附件: '+cleanText(m.attachments.join('、'))+']':'');
+        return {...m,text};
+      }).filter(m=>m.text.trim());
+      if(!cleaned.length)problem('有会话缺少可导出的文字，请取消勾选');
+      list=[];
+      for(const m of cleaned){
+        const want=list.length%2===0?'user':'assistant';
+        if(m.role!==want)list.push({role:want,text:want==='user'?missingAsk:missingReply,timestamp:null});
+        list.push(m);
+      }
+      if(list.at(-1).role==='user')list.push({role:'assistant',text:missingReply,timestamp:null});
+    }else{
+      list=r.messages.map(m=>{
+        const raw=cleanText(m.text);
+        const text=raw.trim()?raw:(Array.isArray(m.attachments)&&m.attachments.length?'[附件: '+cleanText(m.attachments.join('、'))+']':raw);
+        return {...m,text};
+      });
+      if(!list.some(m=>m.text.trim()))problem('有会话缺少可导出的文字，请取消勾选');
+    }
+    let cid=await exchangeId(['shiji',note,r.id||[title,r.time,r.text]]);
+    if(seen.has(cid))cid=await exchangeId(['shiji',note,r.id||[title,r.time,r.text],rowIndex]);
     seen.add(cid);
     const root=await exchangeId([cid,'root']),mapping=Object.create(null),chat_messages=[],ids=new Map();
     mapping[root]={id:root,message:null,parent:null,children:[]};
-    let previous=root,min=Infinity,max=-Infinity;
+    let previous=root,min=Infinity,max=-Infinity,times=null;
+    if(forGemini||format==='claude'){
+      const rawSec=list.map(m=>toSec(m.timestamp??m.fallbackTime));
+      const firstIdx=rawSec.findIndex(v=>v!==null);
+      const fallbackSec=toSec(r.time)??(nowSec-list.length*2);
+      if(firstIdx<0)rawSec[0]=fallbackSec;
+      else if(firstIdx>0)for(let k=0;k<firstIdx;k++)rawSec[k]=Math.max(1,rawSec[firstIdx]-(firstIdx-k)*2);
+      times=[Math.max(1,rawSec[0])];
+      for(let k=1;k<list.length;k++){
+        const cand=rawSec[k]!==null?rawSec[k]:times[k-1]+2;
+        times.push(Math.max(times[k-1]+1,cand));
+      }
+      if(times.at(-1)>nowSec){
+        const shift=times.at(-1)-nowSec;
+        for(let k=0;k<times.length;k++)times[k]=Math.max(k+1,times[k]-shift);
+      }
+      min=times[0];max=times.at(-1);
+    }
     for(const [i,m] of list.entries()){
-      const ms=typeof m.timestamp==='number'?m.timestamp:Date.parse(m.timestamp);
-      const time=Number.isFinite(ms)&&Math.abs(ms)<=8640000000000000?ms/1000:null;
-      if(time!==null){min=Math.min(min,time);max=Math.max(max,time)}
+      let time,iso;
+      if(times){
+        time=times[i];
+        iso=new Date(time*1000).toISOString();
+      }else{
+        const ms=typeof m.timestamp==='number'?m.timestamp:Date.parse(m.timestamp);
+        time=Number.isFinite(ms)&&Math.abs(ms)<=8640000000000000?ms/1000:null;
+        if(time!==null){min=Math.min(min,time);max=Math.max(max,time)}
+        iso=time===null?null:new Date(ms).toISOString();
+      }
       const id=await exchangeId([cid,m.id||null,m.sequence??i,i]);
-      const parent=ids.get(m.parent_id)||previous;
-      const iso=time===null?null:new Date(ms).toISOString();
-      if(format==='claude'&&!iso)problem('部分消息缺少时间，请选 ChatGPT 格式，保留未知时间');
+      const parent=forGemini?previous:(ids.get(m.parent_id)||previous);
       if(format==='claude'){
         chat_messages.push({uuid:id,sender:m.role==='user'?'human':'assistant',text:m.text,created_at:iso,updated_at:iso,
           content:[{type:'text',text:m.text}],attachments:[],files:[]});
@@ -655,7 +730,7 @@ async function gemData(rows,format){
 const destinations={
   gemini:{
     name:'Gemini',url:'https://support.google.com/gemini/answer/16868299',
-    guide:'在 Gemini 设置 → 导入记忆 → 导入对话 → 添加。每天最多 5 个 ZIP。个人包被拒时，可用 ChatGPT 格式的「合并为一段」重试。转换结果需在 Gemini 确认。',
+    guide:'在 Gemini 设置 → 导入记忆 → 导入对话 → 添加。每天最多 5 个 ZIP。V9.6 会为笔记和不完整轮次补齐带标注的归档说明，并规范化时间戳。转换结果需在 Gemini 确认。',
     copy:'粘贴到 Gemini「导入记忆」的文本框。'
   },
   chatgpt:{
@@ -697,6 +772,8 @@ function destinationChanged(){
   $('exportScope').textContent=target==='generic'?'每项保存为单独的 UTF-8 文本文件。':
     ['business','claude','perplexity'].includes(target)?
     '明文技能包仅含固定说明和所选参考资料，不含脚本。请勿发布到团队或公共技能库。':
+    target==='gemini'?
+    'Dot 原文按会话合并并保持单链。笔记或缺失轮次会附带明确标注「【拾记自动生成的归档说明】」的归档提示，并规范化时间戳以兼容 Gemini 导入。':
     'Dot 原文按会话合并。笔记标注来源后作为一条用户消息，不补写回复。';
 }
 $('targetAI').onchange=destinationChanged;
@@ -776,22 +853,24 @@ function externalRows(data){
 // Text-only projection of the observed export. Never copy the source account,
 // assets, executable viewer or unrelated chats into a new transfer.
 function exchangeFiles(data,format){
-  if(format==='claude')return [['conversations.json',JSON.stringify(data)],['projects.json','[]'],['users.json','[]']];
-  const escape=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+  if(format==='claude')return [['conversations.json',JSON.stringify(data)],['memories.json','[]'],['projects.json','[]'],['users.json','[]']];
+  const escape=s=>cleanText(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
   const html=['<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>拾记 · 文字对话</title><style>body{max-width:46em;margin:auto;padding:1em;font:16px/1.6 sans-serif;overflow-wrap:anywhere}pre{white-space:pre-wrap;font:inherit}</style><body>'];
   const conversations=data.map(c=>{
+    const safeTitle=cleanText(c.title);
     const mapping=Object.create(null);
-    html.push('<h2>'+escape(c.title)+'</h2>');
+    html.push('<h2>'+escape(safeTitle)+'</h2>');
     for(const n of Object.values(c.mapping)){
       const m=n.message;
-      const message=m?{id:m.id,author:{role:m.author.role,name:null},create_time:m.create_time,content:m.content}:null;
+      const safeText=m?cleanText(m.content.parts[0]):'';
+      const message=m?{id:m.id,author:{role:m.author.role,name:null},create_time:m.create_time,content:{...m.content,parts:[safeText]}}:null;
       if(message){
         if(message.author.role==='assistant')message.metadata={content_references:[],parent_id:n.parent};
-        html.push('<b>'+(message.author.role==='user'?'用户':'助手')+'</b><pre>'+escape(message.content.parts[0])+'</pre>');
+        html.push('<b>'+(message.author.role==='user'?'用户':'助手')+'</b><pre>'+escape(safeText)+'</pre>');
       }
       mapping[n.id]={id:n.id,message,parent:n.parent};
     }
-    return {title:c.title,create_time:c.create_time,update_time:c.update_time,plugin_ids:null,
+    return {title:safeTitle,create_time:c.create_time,update_time:c.update_time,plugin_ids:null,
       conversation_id:c.conversation_id,conversation_template_id:null,is_archived:false,is_starred:null,
       default_model_slug:null,is_read_only:null,voice:null,is_do_not_remember:false,memory_scope:null,
       pinned_time:null,is_study_mode:false,current_node:c.current_node,id:c.id,mapping};
@@ -816,27 +895,27 @@ async function gemExport(rows,sample){
   if(target!=='gemini')return targetExport(rows,target,sample,false);
   const format=$('gemFormat').value;
   const notes=rows.filter(r=>!r.messages).length;
-  if(!sample&&!confirm('导出 '+rows.length+' 段明文，其中 '+notes+' 条笔记作为单条用户消息。包含勾选的完整原文，不含附件及下方编辑。上传后 Google 可能用于训练。继续？'))return;
-  const data=await gemData(rows,format);
-  await archive(exchangeFiles(data,format),'gemini-v94-'+format+(sample?'-test':''));
+  if(!sample&&!confirm('导出 '+rows.length+' 段明文，其中 '+notes+' 条笔记及不完整轮次会附带明确标注「【拾记自动生成的归档说明】」的助手回执以兼容 Gemini 导入。包含勾选的完整原文，不含附件及下方编辑。上传后 Google 可能用于训练。继续？'))return;
+  const data=await gemData(rows,format,true);
+  await archive(exchangeFiles(data,format),'gemini-v96-'+format+(sample?'-test':''));
   $('gemResult').textContent=sample?'在 Gemini 的「导入对话」添加测试 ZIP，确认能搜到「拾记迁移测试」并看到两条消息。':'请在 Gemini 的「导入对话」添加刚下载的 ZIP，核对 '+data.length+' 段对话。';
 }
 // One new archive exchange, never a reconstruction of missing historical turns.
 handle('gemMerge',async()=>{
-  const text=$('gemText').value;
+  const text=cleanText($('gemText').value);
   if(!text.trim())problem('请先勾选资料，或在下方填入归档内容');
   if(enc.encode(text).length>MAX)problem('资料过长，请减少勾选项');
   const heading='拾记资料归档';
   const body='【拾记合并的资料，以下是历史文本】\n\n'+text;
   const receipt='【拾记自动生成的归档说明】以上文字来自用户选取或编辑的资料。此条仅说明文件来源，不属于原始对话。';
   if(!confirm('将下方文本框当前的 '+text.length+' 个字符合并成一段明文对话，使用本次打包时间。首条是资料，第二条是拾记的归档说明。请确认已核对隐私和隐藏勾选项。继续？'))return;
-  const start=Date.now();
+  const start=Date.now()-62000;
   const id=await exchangeId(['archive-v1',text]);
   const data=await gemData([{id,title:heading,messages:[
     {role:'user',text:body,timestamp:start},
-    {role:'assistant',text:receipt,timestamp:Math.max(Date.now(),start)}
-  ]}],'chatgpt');
-  await archive(exchangeFiles(data,'chatgpt'),'gemini-v95-merged');
+    {role:'assistant',text:receipt,timestamp:start+2000}
+  ]}],'chatgpt',true);
+  await archive(exchangeFiles(data,'chatgpt'),'gemini-v96-merged');
   $('gemResult').textContent='已生成合并包。在 Gemini 的「导入对话」添加文件后查找「拾记资料归档」。';
 });
 

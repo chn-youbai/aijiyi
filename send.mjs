@@ -49,7 +49,8 @@ if(process.argv[2]==='--transcript'){
   for(const m of messages){
     const turn={conversation_id,title,id:m.id,sequence:m.sequence,role:m.role,parent_id:m.parent_id??null,
       timestamp:m.timestamp??null,model:m.model??null,attachments:m.attachments??[]};
-    const payload={title:title.slice(0,120)+' · '+m.sequence+' · '+(m.role==='user'?'我':'AI'),text:m.text,turn};
+    const shortTitle=title.slice(0,120);
+    const payload={title:(typeof shortTitle.toWellFormed==='function'?shortTitle.toWellFormed():shortTitle)+' · '+m.sequence+' · '+(m.role==='user'?'我':'AI'),text:m.text,turn};
     const h=createHmac('sha256',token).update(JSON.stringify(payload)).digest('hex');
     const id=[h.slice(0,8),h.slice(8,12),h.slice(12,16),h.slice(16,20),h.slice(20,32)].join('-');
     await send(payload,id);

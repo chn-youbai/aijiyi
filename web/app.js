@@ -458,11 +458,13 @@ async function receive(map){
       if(rec.turn){
         const t=rec.turn;
         if(!validTurn(t))throw Error();
-        if(!map.has(id))map.set(id,await pack({id,text:rec.text,title:rec.title.slice(0,160),space:'Dot 原文',kind:'对话',time:t.timestamp?Date.parse(t.timestamp):Date.now(),turn:t}));
+        const title=rec.title.slice(0,160);
+        if(!map.has(id))map.set(id,await pack({id,text:rec.text,title:typeof title.toWellFormed==='function'?title.toWellFormed():title,space:'Dot 原文',kind:'对话',time:t.timestamp?Date.parse(t.timestamp):Date.now(),turn:t}));
         ids.push(id);continue;
       }
       if(!rec.text.trim())throw Error();
-      if(!map.has(id))map.set(id,await pack({id,text:rec.text,title:rec.title.slice(0,160),space:'AI 投递',kind:'对话',time:Date.now()}));
+      const title=rec.title.slice(0,160);
+      if(!map.has(id))map.set(id,await pack({id,text:rec.text,title:typeof title.toWellFormed==='function'?title.toWellFormed():title,space:'AI 投递',kind:'对话',time:Date.now()}));
       ids.push(id);
     }catch{toast('收到无法验证的投递，已跳过')}
   }

@@ -13,13 +13,13 @@ const host=http.createServer((req,res)=>{
 (async()=>{
  await new Promise(r=>host.listen(0,'127.0.0.1',r));
  const url='http://127.0.0.1:'+host.address().port;
- b=await pw.chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});
+ b=await pw.chromium.launch({executablePath:process.env.CHROMIUM||'/usr/bin/chromium',args:['--no-sandbox']});
  const ctx=await b.newContext(pw.devices['Pixel 7']),first=await ctx.newPage();
  await first.goto(url);await first.evaluate(async()=>{await navigator.serviceWorker.register('/sw.js');await navigator.serviceWorker.ready});
  old=false;
  const p=await ctx.newPage();p.setDefaultTimeout(12000);await p.goto(url);
  assert.equal(await p.innerText('body'),'old');
- await p.goto(url+'/?open=zip&v=95');
+ await p.goto(url+'/?open=zip&v=96');
  await p.fill('#code','a'.repeat(48));await p.click('#connect');
  for(const id of ['pass','confirmPass'])await p.fill('#'+id,'example passphrase 2026');
  await p.uncheck('#initialAuto');await p.click('#enter');await p.waitForSelector('#targetAI');

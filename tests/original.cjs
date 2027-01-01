@@ -11,7 +11,7 @@ let b;
 (async()=>{
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
  const base='http://127.0.0.1:'+server.address().port;
- b=await pw.chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});
+ b=await pw.chromium.launch({executablePath:process.env.CHROMIUM||'/usr/bin/chromium',args:['--no-sandbox']});
  const p=await b.newPage({...pw.devices['Pixel 7'],acceptDownloads:true,serviceWorkers:'block'});
  p.setDefaultTimeout(15000);p.on('dialog',d=>d.accept());
  await p.route('**/*',r=>r.request().url().startsWith(base+'/')?r.continue():r.abort());

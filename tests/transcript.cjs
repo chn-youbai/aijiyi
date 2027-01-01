@@ -3,7 +3,7 @@ let b;
 (async()=>{
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
  const base='http://127.0.0.1:'+server.address().port;
- b=await pw.chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});
+ b=await pw.chromium.launch({executablePath:process.env.CHROMIUM||'/usr/bin/chromium',args:['--no-sandbox']});
  const p=await b.newPage({...pw.devices['Pixel 7'],acceptDownloads:true});p.setDefaultTimeout(7500);
  p.on('dialog',d=>d.accept());p.on('pageerror',e=>console.error(e));
  await p.goto(base);await p.fill('#code','a'.repeat(48));await p.click('#connect');
@@ -40,11 +40,11 @@ let b;
  const extracted=await p.inputValue('#gemText');
  for(const m of messages)assert(extracted.includes(m.text));
  console.log('Gemini local reader preserved all turns');
- async function generated(button,format){
+ async function generated(button,format,checkStrict=true){
    await p.selectOption('#gemFormat',format);
    const wait=p.waitForEvent('download');await p.click(button);const download=await wait;
    if(button==='#gemSample'&&process.env.SAMPLE_DIR)await download.saveAs(process.env.SAMPLE_DIR+'/'+format+'-test.zip');
-   const raw=require('node:child_process').execFileSync('python3',['-c',`import sys,zipfile,json
+   const raw=require('node:child_process').execFileSync('python3',['-c',`import sys,zipfile,json,time
 z=zipfile.ZipFile(sys.argv[1])
 assert z.testzip() is None
 assert all(i.compress_type==8 and not i.flag_bits&8 and not i.extra for i in z.infolist())
@@ -53,26 +53,49 @@ if 'export_manifest.json' in z.namelist():
  assert {f['path']:f['size_bytes'] for f in manifest['export_files']}=={i.filename:i.file_size for i in z.infolist() if i.filename!='export_manifest.json'}
  assert json.loads(z.read('user.json'))=={} and json.loads(z.read('user_settings.json'))==[]
  assert b'<script' not in z.read('index.html')
-else: assert set(z.namelist())=={'users.json','projects.json','conversations.json'}
+ c,=json.loads(z.read('conversations.json'))
+ assert type(c['create_time']) is int and type(c['update_time']) is int and 0 < c['create_time'] < c['update_time'] <= int(time.time())
+else: assert set(z.namelist())=={'users.json','projects.json','conversations.json','memories.json'}
 print(z.read('conversations.json').decode())`,await download.path()]);
    const data=JSON.parse(raw);assert.equal(data.length,1);
    const c=data[0];
-   if(format==='claude')return c.chat_messages.map(m=>[m.sender==='human'?'user':m.sender,m.text]);
-   const turns=[];let n=c.mapping[c.current_node];
+   if(format==='claude'){
+     const stamps=c.chat_messages.map(m=>Date.parse(m.created_at)/1000);
+     for(let i=1;i<stamps.length;i++)assert(stamps[i]>stamps[i-1]);
+     assert(Number.isInteger(stamps[0])&&stamps.at(-1)<=Math.floor(Date.now()/1000));
+     return c.chat_messages.map(m=>[m.sender==='human'?'user':m.sender,m.text]);
+   }
+   const turns=[],stamps=[];let n=c.mapping[c.current_node];
    while(n.message){
      turns.unshift([n.message.author.role,n.message.content.parts[0]]);
+     stamps.unshift(n.message.create_time);
      const prev=c.mapping[n.parent];assert(prev&&prev.id===n.parent);n=prev;
-     assert(turns.length<=messages.length);
+     assert(turns.length<=100);
+   }
+   if(checkStrict){
+     assert.equal(Object.keys(c.mapping).length,turns.length+1);
+     for(let i=0;i<turns.length;i++){
+       assert.equal(turns[i][0],i%2===0?'user':'assistant');
+       assert(Number.isInteger(stamps[i])&&stamps[i]>0);
+       if(i>0)assert(stamps[i]>stamps[i-1]);
+     }
+     assert(stamps.at(-1)<=Math.floor(Date.now()/1000));
    }
    return turns;
  }
+ function assertPaired(actual,expected){
+   assert.equal(actual.length,expected.length+2);
+   const notices=actual.filter(([,t])=>t.includes('拾记自动生成的归档说明'));
+   assert.equal(notices.length,2);
+   assert.deepEqual(actual.filter(([,t])=>!t.includes('拾记自动生成的归档说明')),expected.map(m=>[m.role,m.text]));
+ }
  for(const format of ['chatgpt','claude']){
-   assert.deepEqual(await generated('#gemBuild',format),messages.map(m=>[m.role,m.text]));
+   assertPaired(await generated('#gemBuild',format),messages);
    const sample=await generated('#gemSample',format);
    assert.equal(sample.length,2);assert(!JSON.stringify(sample).includes('你好'));
  }
  await p.click('#gemLocal');await p.check('#gemChoices input');
- assert.deepEqual(await generated('#gemBuild','chatgpt'),messages.map(m=>[m.role,m.text]));
+ assertPaired(await generated('#gemBuild','chatgpt'),messages);
  console.log('Both Gemini ZIP formats, sample isolation and local grouping verified');
  for(const target of ['claude','perplexity','business','chatgpt']){
    await p.selectOption('#targetAI',target);
@@ -116,5 +139,19 @@ assert "m0" in json.loads(z.read("conversations.json"))[0]["mapping"]
 print(z.read('shiji-originals.json').decode())`,path]);
  const actual=JSON.parse(result)[0].messages;
  messages.forEach((m,i)=>{for(const k of Object.keys(m))assert.equal(actual[i][k],m[k])});
- console.log('12 messages matched exactly, replay deduped, gap detected, inbox drained across pages');
+ await new Promise((ok,fail)=>{
+   const c=require('node:child_process').execFile(process.execPath,['send.mjs','--transcript'],{env:{...process.env,SHIJI_URL:base,SHIJI_SEND_TOKEN:'b'.repeat(48)}},(e,out)=>e?fail(e):ok(out));
+   c.stdin.end(JSON.stringify({conversation_id:'no-time',title:'无时间附件会话',messages:[
+     {id:'nt1',sequence:1,role:'user',text:'',timestamp:null,attachments:['a.png']},
+     {id:'nt2',sequence:2,role:'assistant',text:'收到图片',timestamp:null}
+   ]}));
+ });
+ await p.click('#close');await p.click('#sync');await p.waitForFunction(()=>!busy);
+ await p.click('#quickZip');await p.selectOption('#targetAI','gemini');
+ await p.click('#gemLocal');await p.fill('#gemSearch','无时间附件会话');await p.check('#gemChoices input');
+ for(const format of ['chatgpt','claude']){
+   const turns=await generated('#gemBuild',format);
+   assert.deepEqual(turns,[['user','[附件: a.png]'],['assistant','收到图片']]);
+ }
+ console.log('12 messages matched exactly, replay deduped, gap detected, null-timestamp attachment thread verified');
 })().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{if(b)await b.close();server.close()});
