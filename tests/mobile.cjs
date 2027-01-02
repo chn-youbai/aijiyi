@@ -37,7 +37,20 @@ let base;
   const {pub}=JSON.parse(db.prepare("SELECT box FROM delivery WHERE id='keys'").get().box);
   Object.assign(require('./local.cjs').env,provision(pub,'a'.repeat(48),'123456'));
   for(const ios of [true,false]){
-    const extra=await phone(ios);await pair(extra,false,'123456');assert.equal(await extra.locator('.entry').count(),1);await extra.close();
+    const extra=await phone(ios);await pair(extra,false,'123456');assert.equal(await extra.locator('.entry').count(),1);
+    await extra.click('#lock');await extra.waitForSelector('#switchUnlock');
+    await extra.fill('#pass','123450');await extra.click('#enter');
+    await extra.waitForFunction(()=>state.quick.failures===1);
+    assert.equal(await extra.isVisible('#home'),false);
+    await extra.fill('#pass','123456');await extra.click('#enter');await ready(extra);
+    assert.equal(await extra.evaluate(()=>state.quick.failures===0&&!state.quick.deviceKey.extractable&&!('quick' in backupData())),true);
+    await extra.click('#settings');await extra.click('#disableQuick');await extra.waitForFunction(()=>!state.quick);
+    await extra.click('#close');await extra.click('#lock');await extra.waitForSelector('#pass');
+    await extra.check('#trust');await extra.fill('#localPin','012345');await extra.fill('#pass',pass);
+    await extra.click('#enter');await ready(extra);
+    await extra.click('#lock');await extra.waitForSelector('#switchUnlock');
+    await extra.fill('#pass','012345');await extra.click('#enter');await ready(extra);
+    await extra.close();
   }
   console.log('Persistent code verified twice');
   await a.click('#settings');await a.click('#makePin');await a.waitForSelector('#digits');

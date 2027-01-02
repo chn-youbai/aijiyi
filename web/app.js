@@ -29,9 +29,9 @@ function b64(a){
   return btoa(s);
 }
 const decode=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
-async function derive(pass,salt){
+async function derive(pass,salt,exportable=false){
   const seed=await crypto.subtle.importKey('raw',enc.encode(pass.normalize('NFC')),'PBKDF2',false,['deriveKey']);
-  return crypto.subtle.deriveKey({name:'PBKDF2',salt:decode(salt),hash:'SHA-256',iterations:600000},seed,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+  return crypto.subtle.deriveKey({name:'PBKDF2',salt:decode(salt),hash:'SHA-256',iterations:600000},seed,{name:'AES-GCM',length:256},exportable,['encrypt','decrypt']);
 }
 async function seal(k,label,obj){
   const iv=bytes(12), value=enc.encode(JSON.stringify(obj));
@@ -119,7 +119,44 @@ async function api(path,body){
   }catch(e){if(e.name==='Error')throw e;problem('无法连接，请检查网络后重试')}
   finally{clearTimeout(timer)}
 }
-function passwordPage(){
+// The PIN wrapper and non-exportable device key stay in IndexedDB only.
+let useQuick=false, connectionPin='';
+async function enableQuick(pass,pin){
+  const deviceKey=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+  const salt=b64(bytes(16));
+  const source=await derive(pass,header.slice(0,24),true);
+  const raw=b64(new Uint8Array(await crypto.subtle.exportKey('raw',source)));
+  const wrapped=await seal(await derive(pin,salt),'pin/'+header,raw);
+  await commit({...state,quick:{salt,deviceKey,box:await seal(deviceKey,'device-pin',wrapped),failures:0}});
+}
+async function unlockQuick(pin){
+  const q=state.quick;
+  try{
+    const wrapped=await unseal(q.deviceKey,'device-pin',q.box);
+    const raw=await unseal(await derive(pin,q.salt),'pin/'+header,wrapped);
+    const k=await crypto.subtle.importKey('raw',decode(raw),'AES-GCM',false,['encrypt','decrypt']);
+    if(await unseal(k,'check',header.slice(24))!=='拾记')throw Error();
+    if(q.failures)await commit({...state,quick:{...q,failures:0}});
+    return k;
+  }catch{
+    const failures=q.failures+1;
+    await commit({...state,quick:failures>=5?null:{...q,failures}});
+    $('pass').value='';
+    if(!state.quick){passwordPage();problem('已停用本机 PIN，请使用原解密口令')}
+    problem('PIN 不正确，还可尝试 '+(5-failures)+' 次');
+  }
+}
+function passwordPage(quick=!!state?.quick){
+  useQuick=quick;
+  $('pass').value='';
+  $('pass').inputMode=quick?'numeric':'text';
+  $('pass').maxLength=quick?6:256;
+  $('passLabel').textContent=quick?'本机 PIN':'解密口令';
+  $('switchUnlock').hidden=!state?.quick;
+  $('switchUnlock').textContent=quick?'使用原解密口令':'使用本机 PIN';
+  $('pinSetup').hidden=!header||!!state?.quick;
+  $('trust').checked=!!connectionPin;
+  $('pinEntry').hidden=true;
   $('pair').hidden=true;$('open').hidden=false;
   $('back').hidden=!!state;
   $('initialSync').hidden=!!state;
@@ -129,7 +166,18 @@ function passwordPage(){
   $('headline').textContent=header?'欢迎回来':'创建你的档案';
   $('intro').textContent=header?'输入口令，在这台设备上解密。':'两台设备使用同一口令，口令不上传。';
   $('enter').textContent=header?'解锁':'创建并进入';
+  if(quick){
+    $('pass').placeholder='输入 6 位 PIN';
+    $('pass').autocomplete='off';
+    $('intro').textContent='用这台设备的 PIN 解锁档案。';
+  }else if(connectionPin)$('intro').textContent='首次连接请用原解密口令，以后可用同一个 6 位 PIN。';
 }
+$('trust').onchange=()=>{$('pinEntry').hidden=!!connectionPin||!$('trust').checked};
+handle('switchUnlock',()=>passwordPage(!useQuick));
+handle('disableQuick',async()=>{
+  if(busy)problem('同步完成后再试');
+  await commit({...state,quick:null});$('disableQuick').hidden=true;toast('下次请用原解密口令');
+});
 handle('back',()=>location.reload());
 let pairedDevice;
 handle('connect',async()=>{
@@ -137,7 +185,7 @@ handle('connect',async()=>{
   if(/^\d{6}$/.test(token)){
     const r=await api('pair-use',{pin:token});
     if(!r.head||!r.sealed)problem('配对失败，请重试');
-    header=r.head;pairedDevice=r.sealed;token='';
+    connectionPin=r.sealed.wrapped?token:'';header=r.head;pairedDevice=r.sealed;token='';
   }else{
     if(!/^[0-9a-f]{48}$/.test(token))problem('请输入 6 位数字，或粘贴原始连接码');
     header=(await api('header')).box;
@@ -150,6 +198,8 @@ handle('enter',async()=>{
   starting=true;
   try{
     const pass=$('pass').value;
+    const pin=!$('pinSetup').hidden&&$('trust').checked?(connectionPin||$('localPin').value):null;
+    if((useQuick||pin!==null)&&!/^\d{6}$/.test(useQuick?pass:pin))problem('请输入 6 位数字 PIN');
     if(!pass)problem('请输入解密口令');
     if(!header){
       if(pass.length<12||!pass.trim())problem('请使用至少 12 个字符的强口令');
@@ -158,7 +208,7 @@ handle('enter',async()=>{
       const box=salt+await seal(key,'check','拾记');
       if(!await api('put',{id:'header',version:uid(),box,prev:''}))problem('已在其他设备创建，请刷新后用同一口令');
       header=box;
-    }else key=await unlock(pass,header);
+    }else key=useQuick?await unlockQuick(pass):await unlock(pass,header);
     if(pairedDevice?.wrapped){
       const privateKey=await crypto.subtle.importKey('jwk',await unseal(key,'inbox',pairedDevice.priv),{name:'RSA-OAEP',hash:'SHA-256'},false,['decrypt']);
       const plain=await crypto.subtle.decrypt({name:'RSA-OAEP',label:enc.encode('shiji-login-v1')},privateKey,decode(pairedDevice.wrapped));
@@ -167,6 +217,10 @@ handle('enter',async()=>{
     }else if(pairedDevice)token=await unseal(key,'device',pairedDevice);
     if(!state)await commit({head:header,device:await seal(key,'device',token),items:[],cursor:0,auto:$('initialAuto').checked});
     token=await unseal(key,'device',state.device);
+    if(pin!==null){
+      try{await enableQuick(pass,pin)}catch{toast('未能保存本机 PIN，下次仍需原解密口令')}
+    }
+    connectionPin=$('localPin').value='';
     await refresh();
     $('pass').value=$('confirmPass').value='';
     $('gate').hidden=true;$('home').hidden=$('lock').hidden=false;
@@ -383,7 +437,7 @@ handle('carry',()=>{
 });
 $('find').oninput=choices;
 handle('copy',()=>copy($('preview').value));
-handle('settings',()=>{$('auto').checked=state.auto;panel('prefs','同步与备份');grantStatus();listLinks()});
+handle('settings',()=>{$('disableQuick').hidden=!state.quick;$('auto').checked=state.auto;panel('prefs','同步与备份');grantStatus();listLinks()});
 $('auto').onchange=async()=>{
   if(busy){$('auto').checked=state.auto;toast('正在同步，请稍后再试');return}
   busy=true;
@@ -533,7 +587,7 @@ handle('makePin',async()=>{
   pinTimer=setTimeout(hidePin,300000);
 });
 $('panel').addEventListener('close',hidePin);
-for(const id of ['code','pass','confirmPass','oldPass']){
+for(const id of ['code','pass','confirmPass','oldPass','localPin']){
   const input=$(id),btn=node('button','显示','reveal'),wrap=node('div','','row secret');
   btn.type='button';btn.id=id+'Show';input.replaceWith(wrap);wrap.append(input,btn);
   const reset=()=>{input.type='password';btn.textContent='显示'};
