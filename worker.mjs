@@ -11,11 +11,18 @@ async function pinHash(pin){
   return Array.from(new Uint8Array(d),n=>n.toString(16).padStart(2,'0')).join('');
 }
 async function api(req,env,url){
+  if(url.pathname==='/api/device-result'&&req.method==='POST'){
+    if(Number(req.headers.get('Content-Length'))>120)return json({},400);
+    const {id}=await req.json();
+    if(!/^[a-f0-9]{64}$/.test(id))return json({},400);
+    const row=await env.DB.prepare('SELECT envelope FROM device_approval WHERE id=? AND expires>?').bind(id,Date.now()).first();
+    return row?json(row):json({},410);
+  }
   if(url.pathname==='/api/pair-use'||url.pathname==='/api/pair-create'){
     const n=Number(req.headers.get('Content-Length'));
     if(req.method!=='POST'||req.headers.get('Content-Type')!=='application/json'||!n||n>500)return json({},400);
     if(url.pathname==='/api/pair-use'){
-      const {pin}=await req.json();
+      const {pin,spki}=await req.json();
       if(typeof pin!=='string'||!/^\d{6}$/.test(pin))return json({},400);
       const hash=await pinHash(pin);
       if(env.LOGIN_HASH&&env.LOGIN_BOX){
@@ -25,6 +32,13 @@ async function api(req,env,url){
           WHERE epoch<>excluded.epoch OR hits<10 RETURNING hits`).bind(epoch).first();
         if(!allowed)return json({},429);
         if(crypto.subtle.timingSafeEqual(new TextEncoder().encode(hash),new TextEncoder().encode(env.LOGIN_HASH))){
+          if(spki!==undefined){
+            if(typeof spki!=='string'||!/^[A-Za-z0-9+/]{392}$/.test(spki))return json({},400);
+            const id=await pinHash(spki);
+            await env.DB.prepare('DELETE FROM device_approval WHERE expires<=?').bind(Date.now()).run();
+            await env.DB.prepare('INSERT INTO device_approval VALUES(?,?,?,NULL)').bind(id,spki,Date.now()+180000).run();
+            return json({id});
+          }
           const head=await env.DB.prepare("SELECT box FROM vault WHERE id='header'").first();
           const keys=await env.DB.prepare("SELECT box FROM delivery WHERE id='keys'").first();
           return json({head:head.box,sealed:{wrapped:env.LOGIN_BOX,priv:JSON.parse(keys.box).priv}});
@@ -46,6 +60,16 @@ async function api(req,env,url){
   const expected=Uint8Array.from(hash.match(/../g),h=>parseInt(h,16));
   if(!crypto.subtle.timingSafeEqual(digest,expected)) return json({},401);
   const db=env.DB;
+  if(url.pathname==='/api/device-list'&&req.method==='GET'){
+    return json((await db.prepare('SELECT id,public_key FROM device_approval WHERE expires>? AND envelope IS NULL ORDER BY expires DESC LIMIT 10').bind(Date.now()).all()).results);
+  }
+  if(url.pathname==='/api/device-approve'&&req.method==='POST'){
+    if(Number(req.headers.get('Content-Length'))>600)return json({},400);
+    const {id,envelope}=await req.json();
+    if(!/^[a-f0-9]{64}$/.test(id)||typeof envelope!=='string'||!/^[A-Za-z0-9+/]{342}==$/.test(envelope))return json({},400);
+    const result=await db.prepare('UPDATE device_approval SET envelope=? WHERE id=? AND expires>? AND envelope IS NULL').bind(envelope,id,Date.now()).run();
+    return result.meta.changes?json({ok:true}):json({},410);
+  }
   if(url.pathname==='/api/links')return manageLinks(req,db);
   if(url.pathname==='/api/pair-create'){
     const {device}=await req.json();

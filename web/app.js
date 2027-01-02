@@ -46,7 +46,7 @@ async function unseal(k,label,box){
 }
 async function unlock(pass,head){
   try{
-    const k=await derive(pass,head.slice(0,24));
+    const k=await derive(pass,head.slice(0,24),head===header);
     if(await unseal(k,'check',head.slice(24))==='拾记')return k;
   }catch{}
   problem('口令不正确或档案已损坏');
@@ -121,10 +121,10 @@ async function api(path,body){
 }
 // The PIN wrapper and non-exportable device key stay in IndexedDB only.
 let useQuick=false, connectionPin='';
-async function enableQuick(pass,pin){
+async function enableQuick(pin){
   const deviceKey=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);
   const salt=b64(bytes(16));
-  const source=await derive(pass,header.slice(0,24),true);
+  const source=key;
   const raw=b64(new Uint8Array(await crypto.subtle.exportKey('raw',source)));
   const wrapped=await seal(await derive(pin,salt),'pin/'+header,raw);
   await commit({...state,quick:{salt,deviceKey,box:await seal(deviceKey,'device-pin',wrapped),failures:0}});
@@ -134,7 +134,7 @@ async function unlockQuick(pin){
   try{
     const wrapped=await unseal(q.deviceKey,'device-pin',q.box);
     const raw=await unseal(await derive(pin,q.salt),'pin/'+header,wrapped);
-    const k=await crypto.subtle.importKey('raw',decode(raw),'AES-GCM',false,['encrypt','decrypt']);
+    const k=await crypto.subtle.importKey('raw',decode(raw),'AES-GCM',true,['encrypt','decrypt']);
     if(await unseal(k,'check',header.slice(24))!=='拾记')throw Error();
     if(q.failures)await commit({...state,quick:{...q,failures:0}});
     return k;
@@ -148,6 +148,7 @@ async function unlockQuick(pin){
 }
 function passwordPage(quick=!!state?.quick){
   useQuick=quick;
+  $('joinPanel').hidden=!connectionPin;
   $('pass').value='';
   $('pass').inputMode=quick?'numeric':'text';
   $('pass').maxLength=quick?6:256;
@@ -170,7 +171,7 @@ function passwordPage(quick=!!state?.quick){
     $('pass').placeholder='输入 6 位 PIN';
     $('pass').autocomplete='off';
     $('intro').textContent='用这台设备的 PIN 解锁档案。';
-  }else if(connectionPin)$('intro').textContent='首次连接请用原解密口令，以后可用同一个 6 位 PIN。';
+  }else if(connectionPin)$('intro').textContent='可用已登录设备批准，或输入原解密口令。';
 }
 $('trust').onchange=()=>{$('pinEntry').hidden=!!connectionPin||!$('trust').checked};
 handle('switchUnlock',()=>passwordPage(!useQuick));
@@ -204,11 +205,15 @@ handle('enter',async()=>{
     if(!header){
       if(pass.length<12||!pass.trim())problem('请使用至少 12 个字符的强口令');
       if(pass!==$('confirmPass').value)problem('两次输入不一致');
-      const salt=b64(bytes(16));key=await derive(pass,salt);
+      const salt=b64(bytes(16));key=await derive(pass,salt,true);
       const box=salt+await seal(key,'check','拾记');
       if(!await api('put',{id:'header',version:uid(),box,prev:''}))problem('已在其他设备创建，请刷新后用同一口令');
       header=box;
     }else key=useQuick?await unlockQuick(pass):await unlock(pass,header);
+    await finishUnlock(pin);
+  }finally{starting=false}
+});
+async function finishUnlock(pin){
     if(pairedDevice?.wrapped){
       const privateKey=await crypto.subtle.importKey('jwk',await unseal(key,'inbox',pairedDevice.priv),{name:'RSA-OAEP',hash:'SHA-256'},false,['decrypt']);
       const plain=await crypto.subtle.decrypt({name:'RSA-OAEP',label:enc.encode('shiji-login-v1')},privateKey,decode(pairedDevice.wrapped));
@@ -218,7 +223,7 @@ handle('enter',async()=>{
     if(!state)await commit({head:header,device:await seal(key,'device',token),items:[],cursor:0,auto:$('initialAuto').checked});
     token=await unseal(key,'device',state.device);
     if(pin!==null){
-      try{await enableQuick(pass,pin)}catch{toast('未能保存本机 PIN，下次仍需原解密口令')}
+      try{await enableQuick(pin)}catch{toast('未能保存本机 PIN，下次仍需原解密口令')}
     }
     connectionPin=$('localPin').value='';
     await refresh();
@@ -229,7 +234,65 @@ handle('enter',async()=>{
     if(new URLSearchParams(location.search).get('open')==='zip'&&!location.hash&&!$('panel').open){
       $('quickZip').click();
     }else openFragment();
-  }finally{starting=false}
+}
+// New devices receive only a vault key wrapped for a one-time local RSA key.
+const joinAlgo={name:'RSA-OAEP',hash:'SHA-256'};
+async function joinId(spki){
+  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(spki))),n=>n.toString(16).padStart(2,'0')).join('');
+}
+const displayId=id=>id.slice(0,12).toUpperCase().match(/..../g).join(' ');
+const joinLabel=id=>({name:'RSA-OAEP',label:enc.encode('shiji/join/'+header+'/'+id)});
+handle('joinDevice',async()=>{
+  const status=$('joinStatus');
+  status.textContent='正在请求批准…';
+  try{
+    const pair=await crypto.subtle.generateKey({...joinAlgo,modulusLength:2048,publicExponent:new Uint8Array([1,0,1])},false,['encrypt','decrypt']);
+    const spki=b64(new Uint8Array(await crypto.subtle.exportKey('spki',pair.publicKey)));
+    const id=await joinId(spki);
+    const r=await api('pair-use',{pin:connectionPin,spki});
+    if(r.id!==id)problem('请求未确认');
+    status.textContent='核对 '+displayId(id)+'。请在已解锁设备上打开「同步与备份 → 批准新设备」，仅批准相同字符。3 分钟内有效。';
+    const expiry=Date.now()+180000;
+    while(Date.now()<expiry){
+      await new Promise(resolve=>setTimeout(resolve,2200));
+      if(state||starting||!connectionPin)return;
+      const result=await api('device-result',{id});
+      if(!result.envelope)continue;
+      const raw=await crypto.subtle.decrypt(joinLabel(id),pair.privateKey,decode(result.envelope));
+      const approved=await crypto.subtle.importKey('raw',raw,'AES-GCM',true,['encrypt','decrypt']);
+      if(await unseal(approved,'check',header.slice(24))!=='拾记')problem('档案不匹配');
+      if(state||starting||!connectionPin)return;
+      starting=true;
+      try{key=approved;await finishUnlock($('trust').checked?connectionPin:null)}
+      finally{starting=false}
+      return;
+    }
+    problem('请求已过期');
+  }catch(e){status.textContent='未能完成批准，可重试或用原解密口令。';throw e}
+});
+handle('checkDevices',async()=>{
+  const list=$('approvalList');
+  list.replaceChildren();
+  const rows=await api('device-list');
+  list.append(node('small',rows.length?'只批准你手中设备上显示的相同字符。':'暂无申请。请在新设备上点「用已登录设备批准」，然后再检查。'));
+  for(const row of rows){
+    const id=await joinId(row.public_key);
+    if(row.id!==id)continue;
+    const button=node('button','批准 '+displayId(id),'full');
+    list.append(button);
+    button.onclick=async()=>{
+      if(!confirm('两台设备均显示 '+displayId(id)+' 吗？批准后该设备可读取和修改整个档案。'))return;
+      button.disabled=true;
+      try{
+        const pub=await crypto.subtle.importKey('spki',decode(row.public_key),joinAlgo,false,['encrypt']);
+        const raw=await crypto.subtle.exportKey('raw',key);
+        const envelope=b64(new Uint8Array(await crypto.subtle.encrypt(joinLabel(id),pub,raw)));
+        const r=await api('device-approve',{id,envelope});
+        if(!r?.ok)problem('未获确认');
+        button.textContent='已批准 '+displayId(id);
+      }catch{button.textContent='批准失败，请重新检查'}
+    };
+  }
 });
 async function refresh(){
   const fresh=[],parts=[];
@@ -437,7 +500,7 @@ handle('carry',()=>{
 });
 $('find').oninput=choices;
 handle('copy',()=>copy($('preview').value));
-handle('settings',()=>{$('disableQuick').hidden=!state.quick;$('auto').checked=state.auto;panel('prefs','同步与备份');grantStatus();listLinks()});
+handle('settings',()=>{$('approvalList').replaceChildren();$('disableQuick').hidden=!state.quick;$('auto').checked=state.auto;panel('prefs','同步与备份');grantStatus();listLinks()});
 $('auto').onchange=async()=>{
   if(busy){$('auto').checked=state.auto;toast('正在同步，请稍后再试');return}
   busy=true;

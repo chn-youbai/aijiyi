@@ -4,12 +4,12 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#f6f6ef"><meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon.png">
-<link rel="icon" href="/icon.png"><link rel="stylesheet" href="/style.css?v=102">
-<title>拾记 · 对话档案</title><script defer src="/app.js?v=102"></script>
-<script defer src="/zip-core.js?v=102"></script><script defer src="/migration.js?v=102"></script></head>
+<link rel="icon" href="/icon.png"><link rel="stylesheet" href="/style.css?v=103">
+<title>拾记 · 对话档案</title><script defer src="/app.js?v=103"></script>
+<script defer src="/zip-core.js?v=103"></script><script defer src="/migration.js?v=103"></script></head>
 <body>
 <main>
-<header><img src="/icon.png" alt=""><b>拾记</b><span class="eyebrow">V10.2</span><div class="end"></div><button id="lock" hidden>锁定</button><button id="help">使用说明</button></header>
+<header><img src="/icon.png" alt=""><b>拾记</b><span class="eyebrow">V10.3</span><div class="end"></div><button id="lock" hidden>锁定</button><button id="help">使用说明</button></header>
 <section id="gate" hidden>
 <div class="hero">
 <svg viewBox="0 0 320 120" aria-hidden="true">
@@ -28,6 +28,10 @@
 <small>直接输入你的固定 6 位连接码，再输入原解密口令。也可以使用其他设备生成的临时码。</small>
 </div>
 <form id="open" class="card" hidden>
+<div id="joinPanel" hidden>
+<button type="button" id="joinDevice" class="full primary">用已登录设备批准</button>
+<p id="joinStatus" role="status">另一台设备已解锁？可直接批准，无需再输入原口令。</p>
+<small>首次设置或无法批准时，请用下方原解密口令。</small></div>
 <label for="pass" id="passLabel">解密口令</label>
 <input id="pass" type="password" maxlength="256" placeholder="输入你的口令" autocomplete="current-password">
 <div id="twice" hidden><label for="confirmPass">再次输入</label><input type="password" maxlength="256" id="confirmPass" autocomplete="new-password" placeholder="确认解密口令"><small>至少 12 个字符，建议使用密码管理器。口令仅在本机使用，丢失后无法找回。</small></div>
@@ -208,6 +212,8 @@
 <small>在「带到新对话」中选择资料，点「连接 AI」。授权按记录更新，每个连接独立管理。</small>
 <div id="connections"></div><hr>
 <h3>连接新设备</h3>
+<button id="checkDevices" class="full primary">批准新设备</button>
+<div id="approvalList"></div>
 <button id="makePin" class="full primary">显示 6 位临时码</button>
 <div id="pinBox" hidden><output id="digits" aria-live="polite"></output><small>5 分钟内有效，仅可使用一次。重新生成会替换旧码。</small></div>
 <hr>
