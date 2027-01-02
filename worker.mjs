@@ -60,6 +60,7 @@ async function api(req,env,url){
   const expected=Uint8Array.from(hash.match(/../g),h=>parseInt(h,16));
   if(!crypto.subtle.timingSafeEqual(digest,expected)) return json({},401);
   const db=env.DB;
+  if(url.pathname==='/api/action-config')return actionConfig(req,db);
   if(url.pathname==='/api/device-list'&&req.method==='GET'){
     return json((await db.prepare('SELECT id,public_key FROM device_approval WHERE expires>? AND envelope IS NULL ORDER BY expires DESC LIMIT 10').bind(Date.now()).all()).results);
   }
@@ -165,6 +166,7 @@ async function api(req,env,url){
 export default {async fetch(req,env){
   const url=new URL(req.url);
   try{
+    if(url.pathname==='/actions/pair')return await savePair(req,env);
     if(url.pathname==='/mcp')return await mcp(req,url,env.DB);
     if(url.pathname.startsWith('/oauth/')||url.pathname.startsWith('/.well-known/'))return await oauth(req,url,env.DB);
   }catch{return json({error:'invalid_request'},400)}

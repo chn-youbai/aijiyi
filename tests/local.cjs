@@ -6,6 +6,7 @@ crypto.subtle.timingSafeEqual=cryptoNode.timingSafeEqual;
 db.exec(fs.readFileSync('grants.sql','utf8'));
 db.exec(fs.readFileSync('pair.sql','utf8'));
 db.exec(fs.readFileSync('approval.sql','utf8'));
+db.exec(fs.readFileSync('actions.sql','utf8'));
 db.exec(fs.readFileSync('login.sql','utf8'));
 db.exec(fs.readFileSync('mcp.sql','utf8'));
 const tmp=fs.mkdtempSync(require('node:os').tmpdir()+'/reader-');

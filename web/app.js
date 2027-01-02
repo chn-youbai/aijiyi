@@ -397,7 +397,7 @@ function matches(r,q){return [r.title,r.space,r.text].join('\n').toLowerCase().i
 function showDelivery(){
   const turns=records.filter(r=>r.turn);
   const chats=new Set(turns.map(r=>r.turn.conversation_id));
-  $('deliveryStatus').textContent=deliveryStatus+' · 本机原文 '+turns.length+' 条（'+chats.size+' 段对话）';
+  $('deliveryStatus').textContent=deliveryStatus+' · 本机原文 '+turns.length+' 条（'+chats.size+' 段对话） · GPT 副本 '+records.filter(r=>r.actionPair).length+' 轮';
 }
 function render(){
   showDelivery();
@@ -437,7 +437,7 @@ function size(){ $('size').textContent=$('body').value.length.toLocaleString()+'
 $('body').oninput=size;
 function editor(r){
   editing=r;
-  $('body').readOnly=$('name').readOnly=$('space').readOnly=$('kind').disabled=$('save').hidden=$('paste').hidden=$('fileText').hidden=!!r?.turn;
+  $('body').readOnly=$('name').readOnly=$('space').readOnly=$('kind').disabled=$('save').hidden=$('paste').hidden=$('fileText').hidden=!!(r?.turn||r?.actionPair);
   $('kind').value=r?.kind||(filter==='全部'?'对话':filter);
   $('name').value=r?.title||'';$('space').value=r?.space||'';$('body').value=r?.text||'';
   $('remove').hidden=!r;size();panel('edit',r?'查看与编辑':'收录对话');
@@ -542,7 +542,7 @@ handle('fileText',()=>pick('text'));
 handle('restore',()=>pick('backup'));
 handle('merge',async()=>{
   const other=await unlock($('oldPass').value,backup.head);
-  const fingerprint=r=>r.original?r.original.hash+":"+r.original.index:JSON.stringify([r.kind,r.title,r.space,r.text,r.turn]);
+  const fingerprint=r=>r.original?r.original.hash+":"+r.original.index:JSON.stringify([r.kind,r.title,r.space,r.text,r.turn,r.actionPair]);
   const have=new Set([...records,...originalParts].map(fingerprint)),rows=[];
   for(const row of backup.items){
     const r=await readRecord(other,row);
@@ -593,6 +593,15 @@ async function receive(map){
       const raw=await crypto.subtle.decrypt({name:'RSA-OAEP'},priv,decode(wrapped));
       const k=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['decrypt']);
       const rec=await unseal(k,'send/'+id,body);
+      if(rec.actionPair){
+        const {archive,round,question,answer}=rec.actionPair;
+        if(!/^[a-zA-Z0-9_-]{12,64}$/.test(archive)||!Number.isSafeInteger(round)||round<1||
+            ![question,answer].every(t=>typeof t==='string'&&t.trim()))throw Error();
+        if(!map.has(id))map.set(id,await pack({id,kind:'对话',space:'GPT Action · 副本',time:Date.now(),
+          title:'问答副本 · '+round+' · '+question.trim().slice(0,56),text:'我\n'+question+'\n\nAI\n'+answer,
+          actionPair:{archive,round,question,answer}}));
+        ids.push(id);continue;
+      }
       if(typeof rec.text!=='string'||typeof rec.title!=='string')throw Error();
       if(rec.turn){
         const t=rec.turn;
@@ -742,3 +751,29 @@ async function listLinks(){
     }
   }catch{area.textContent='未能读取授权状态，请联网重试'}
 }
+
+let actionSecret='';
+function forgetActionKey(){
+  actionSecret='';
+  $('copyActionKey').hidden=true;
+}
+$('panel').addEventListener('close',forgetActionKey);
+handle('copyActionPrompt',()=>copy($('actionPrompt').value));
+handle('copyActionURL',()=>copy(location.origin+'/action.json'));
+handle('makeAction',async()=>{
+  if(!confirm('生成独立的只写密钥？已配置的旧 GPT 操作会立即失效。'))return;
+  const secret=Array.from(bytes(32),n=>n.toString(16).padStart(2,'0')).join('');
+  const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(secret))),n=>n.toString(16).padStart(2,'0')).join('');
+  if(!(await api('action-config',{digest}))?.ok)problem('未确认生成');
+  if(!$('panel').open)return;
+  actionSecret=secret;$('copyActionKey').hidden=false;toast('已生成，请在关闭面板前复制');
+});
+handle('copyActionKey',async()=>{
+  if(!actionSecret)return;
+  try{await navigator.clipboard.writeText(actionSecret);toast('已复制，请粘贴至 GPT 的 Bearer 密钥框')}
+  catch{prompt('长按复制，只粘贴至 GPT 身份验证',actionSecret)}
+});
+handle('revokeAction',async()=>{
+  if(!confirm('停止接收自定义 GPT 投递？已保存的档案不受影响。'))return;
+  await api('action-config',{digest:null});forgetActionKey();toast('已撤销');
+});

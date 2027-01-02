@@ -339,7 +339,7 @@ handle('openArchive',async()=>{
 });
 function signature(r){
   if(r.group)return r.group[0].original.hash;
-  return JSON.stringify([r.kind,r.title,r.space,r.turn,r.text.trim().replace(/\r\n?/g,'\n')]);
+  return JSON.stringify([r.kind,r.title,r.space,r.turn,r.actionPair,r.text.trim().replace(/\r\n?/g,'\n')]);
 }
 function dedup(rows){
   const seen=new Set(records.map(signature));
@@ -593,6 +593,17 @@ handle('downloadChats',async()=>{
 function gemSources(rows){
   const out=[],groups=new Map();
   for(const r of rows){
+    if(r.actionPair){
+      const {archive,round,question,answer}=r.actionPair;
+      const cid='action/'+archive;
+      if(!groups.has(cid))groups.set(cid,[]);
+      for(const [i,text] of [question,answer].entries()){
+        const sequence=2*round-1+i;
+        groups.get(cid).push({id:r.id+'-'+i,role:i?'assistant':'user',text,sequence,
+          title:'[GPT 副本] '+archive,action:true,attachments:[],timestamp:null});
+      }
+      continue;
+    }
     if(!r.turn){
       out.push({title:r.title,kind:r.kind,text:r.text,time:r.time,id:r.id});
       continue;
@@ -604,6 +615,8 @@ function gemSources(rows){
   }
   for(const [cid,messages] of groups){
     messages.sort((a,b)=>a.sequence-b.sequence||String(a.timestamp).localeCompare(String(b.timestamp)));
+    if(messages.some(m=>m.action)&&new Set(messages.map(m=>m.sequence)).size!==messages.length)
+      problem('GPT 副本轮次冲突，请先核对并移除重复轮次');
     out.unshift(gemThread({conversation_id:cid,title:messages.at(-1).title,messages}));
   }
   return out;
@@ -961,7 +974,7 @@ function gemList(){
     if(q&&!r.title.toLowerCase().includes(q)&&!r.text.toLowerCase().includes(q))continue;
     const label=node('label','','choice row'),box=node('input');box.type='checkbox';box.checked=r.checked;
     box.onchange=()=>{r.checked=box.checked;gemPreview()};
-    label.append(box,node('span',(r.messages?r.messages.length+' 条原文'+(r.gap?' · 序号不连续':''):'笔记')+' · '+r.title));$('gemChoices').append(label);
+    label.append(box,node('span',(r.messages?r.messages.length+(r.messages[0]?.action?' 条副本':' 条原文')+(r.gap?' · 序号不连续':''):'笔记')+' · '+r.title));$('gemChoices').append(label);
   }
 }
 $('gemSearch').oninput=gemList;

@@ -1,0 +1,1 @@
+CREATE TABLE IF NOT EXISTS action_access (slot INTEGER PRIMARY KEY CHECK(slot=1), digest TEXT NOT NULL);
