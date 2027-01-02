@@ -51,10 +51,8 @@ async function unlock(pass,head){
   }catch{}
   problem('口令不正确或档案已损坏');
 }
-const OPEN_HEAD=btoa('{"format":"shiji-open-v1","v":10}');
 async function pack(rec,prev=''){
-  const version=uid(),id=rec.id;
-  const box=key?await seal(key,id+version,rec):b64(enc.encode(JSON.stringify(rec)));
+  const version=uid(),id=rec.id,box=await seal(key,id+version,rec);
   if(box.length>1040000)problem('单条太长，请分成几段保存');
   return {id,version,box,prev,dirty:true};
 }
@@ -65,13 +63,7 @@ function validTurn(t){
     Array.isArray(t.attachments)&&t.attachments.every(v=>typeof v==='string');
 }
 async function readRecord(k,row){
-  let o;
-  if(k){
-    o=await unseal(k,row.id+row.version,row.box);
-  }else{
-    try{o=JSON.parse(new TextDecoder().decode(decode(row.box)))}
-    catch{return {id:row.id,deleted:true,legacy:true}}
-  }
+  const o=await unseal(k,row.id+row.version,row.box);
   if((o.turn&&!validTurn(o.turn))||o.id!==row.id||(!o.deleted&&(!kinds.includes(o.kind)||!['text','title','space'].every(x=>typeof o[x]==='string'))))problem('档案格式异常');
   if(o.original){
     const a=o.original;
@@ -95,33 +87,96 @@ function load(){
   });
 }
 // Refuse to overwrite a newer copy in another tab.
+let openCache, deliveryStatus='投递未检查';
 async function commit(next){
+  // Preserve a v10 cache separately, sealed only after the original vault unlocks.
+  const snapshot=openCache && await seal(key,'v10-cache',openCache);
   next.stamp=uid();
   await new Promise((resolve,reject)=>{
     const tx=db.transaction('data','readwrite'),s=tx.objectStore('data'),q=s.get('vault');
     let conflict=false;
     q.onsuccess=()=>{
-      if(q.result?.stamp!==state?.stamp){conflict=true;tx.abort();return}
+      if(q.result?.stamp!==(openCache||state)?.stamp){conflict=true;tx.abort();return}
+      if(snapshot)s.add({head:next.head,box:snapshot},'v10-cache-'+next.stamp);
       s.put(next,'vault');
     };
     tx.oncomplete=()=>resolve();
     tx.onabort=()=>reject(new Error(conflict?'另一页面已更新，请复制未存内容再刷新':'写入失败，请检查本机可用空间'));
   });
-  state=next;
+  state=next;openCache=null;
 }
 async function api(path,body){
-  const headers={};
+  const headers=path==='pair-use'?{}:{Authorization:'Bearer '+token};
   if(body)headers['Content-Type']='application/json';
   const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),18000);
   try{
     const r=await fetch('/api/'+path,{method:body?'POST':'GET',headers,body:body&&JSON.stringify(body),cache:'no-store',signal:ctrl.signal,credentials:'omit'});
     if(r.status===409)return null;
-    if(r.status===429)problem('请求过多，请稍后再试');
+    if(r.status===429)problem('尝试次数过多，请 15 分钟后再试');
+    if(r.status===401)problem('请核对固定连接码或临时码');
     if(!r.ok)problem('服务暂不可用，请稍后再试');
     return await r.json();
   }catch(e){if(e.name==='Error')throw e;problem('无法连接，请检查网络后重试')}
   finally{clearTimeout(timer)}
 }
+function passwordPage(){
+  $('pair').hidden=true;$('open').hidden=false;
+  $('back').hidden=!!state;
+  $('initialSync').hidden=!!state;
+  $('twice').hidden=!!header;
+  $('pass').autocomplete=header?'current-password':'new-password';
+  $('pass').placeholder=header?'输入解密口令':'至少 12 个字符';
+  $('headline').textContent=header?'欢迎回来':'创建你的档案';
+  $('intro').textContent=header?'输入口令，在这台设备上解密。':'两台设备使用同一口令，口令不上传。';
+  $('enter').textContent=header?'解锁':'创建并进入';
+}
+handle('back',()=>location.reload());
+let pairedDevice;
+handle('connect',async()=>{
+  token=$('code').value.trim().toLowerCase();
+  if(/^\d{6}$/.test(token)){
+    const r=await api('pair-use',{pin:token});
+    if(!r.head||!r.sealed)problem('配对失败，请重试');
+    header=r.head;pairedDevice=r.sealed;token='';
+  }else{
+    if(!/^[0-9a-f]{48}$/.test(token))problem('请输入 6 位数字，或粘贴原始连接码');
+    header=(await api('header')).box;
+  }
+  $('code').value='';passwordPage();
+});
+$('open').onsubmit=e=>{e.preventDefault();$('enter').click()};
+handle('enter',async()=>{
+  if(starting)return;
+  starting=true;
+  try{
+    const pass=$('pass').value;
+    if(!pass)problem('请输入解密口令');
+    if(!header){
+      if(pass.length<12||!pass.trim())problem('请使用至少 12 个字符的强口令');
+      if(pass!==$('confirmPass').value)problem('两次输入不一致');
+      const salt=b64(bytes(16));key=await derive(pass,salt);
+      const box=salt+await seal(key,'check','拾记');
+      if(!await api('put',{id:'header',version:uid(),box,prev:''}))problem('已在其他设备创建，请刷新后用同一口令');
+      header=box;
+    }else key=await unlock(pass,header);
+    if(pairedDevice?.wrapped){
+      const privateKey=await crypto.subtle.importKey('jwk',await unseal(key,'inbox',pairedDevice.priv),{name:'RSA-OAEP',hash:'SHA-256'},false,['decrypt']);
+      const plain=await crypto.subtle.decrypt({name:'RSA-OAEP',label:enc.encode('shiji-login-v1')},privateKey,decode(pairedDevice.wrapped));
+      token=new TextDecoder().decode(plain);
+      if((await api('header')).box!==header)problem('档案已变化，请重新连接');
+    }else if(pairedDevice)token=await unseal(key,'device',pairedDevice);
+    if(!state)await commit({head:header,device:await seal(key,'device',token),items:[],cursor:0,auto:$('initialAuto').checked});
+    token=await unseal(key,'device',state.device);
+    await refresh();
+    $('pass').value=$('confirmPass').value='';
+    $('gate').hidden=true;$('home').hidden=$('lock').hidden=false;
+    navigator.storage?.persist?.().catch(()=>{});
+    if(state.auto)await sync();
+    if(new URLSearchParams(location.search).get('open')==='zip'&&!location.hash&&!$('panel').open){
+      $('quickZip').click();
+    }else openFragment();
+  }finally{starting=false}
+});
 async function refresh(){
   const fresh=[],parts=[];
   for(const row of state.items){
@@ -134,16 +189,15 @@ async function refresh(){
 }
 function showStatus(message){
   const pending=state.items.filter(i=>i.dirty).length;
-  $('status').textContent=message||(pending?pending+' 条变更待同步':state.last?'上次同步 '+stamp(state.last):'已就绪 · 尚未同步');
+  $('status').textContent=message||(pending?pending+' 条变更待同步':state.last?'上次同步 '+stamp(state.last):'本机加密 · 尚未同步');
   $('status').parentNode.classList.toggle('warn',!!pending||!!message);
 }
 function stamp(t){return new Date(t).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false})}
 async function sync(){
   if(busy)return;
-  busy=true;showStatus('正在同步…');
+  busy=true;showStatus('正在同步密文…');
   try{
-    const remote=await api('header');
-    if(!remote.box)await api('put',{id:'header',version:uid(),box:OPEN_HEAD,prev:''});
+    if((await api('header')).box!==state.head)problem('云端与本机档案不匹配');
     const map=new Map(state.items.map(r=>[r.id,{...r}]));
     let conflicts=0,after=state.cursor;
     // Pull before pushing. Keep a separate local copy if both devices edited.
@@ -165,7 +219,7 @@ async function sync(){
       }
       if(rows.length<8)break;
     }
-    // Validate new rows before replacing any local copy.
+    // Validate new ciphertext before replacing any local copy.
     for(const item of map.values())if(item.seq>state.cursor)await readRecord(key,item);
     let received=[],deliveryFailed=false;try{received=await receive(map)}catch{deliveryFailed=true}
     let retry=false;
@@ -179,11 +233,19 @@ async function sync(){
     if(linkFailed)showStatus("档案已同步，AI 连接更新失败");
     if(conflicts)toast('检测到同时修改，已保留不同版本。删除冲突时保留正文。');
     if(!retry)for(const id of received)await api("ack",{id});
+    deliveryStatus='投递检查失败';
+    if(!deliveryFailed){
+      try{
+        const {pending}=await api('pending');
+        deliveryStatus='加密投递已连接 · 待收 '+pending+' 条';
+      }catch{deliveryStatus='待收数量未知'}
+    }
+    showDelivery();
     if(received.length)toast("收到 "+received.length+" 条 AI 投递");
     if(deliveryFailed)showStatus("已同步档案，投递接口暂不可用");
     if(retry)showStatus('另一台设备有更新，请再同步一次');
     return !retry&&!deliveryFailed;
-  }catch(e){showStatus(e.name==='Error'?e.message:'同步失败，本机记录保留')}
+  }catch(e){deliveryStatus='投递未确认';showDelivery();showStatus(e.name==='Error'?e.message:'同步失败，本机记录保留')}
   finally{busy=false}
 }
 handle('sync',sync);
@@ -215,7 +277,13 @@ function node(tag,txt,cls){
   const el=document.createElement(tag);el.textContent=txt;if(cls)el.className=cls;return el;
 }
 function matches(r,q){return [r.title,r.space,r.text].join('\n').toLowerCase().includes(q.toLowerCase().trim())}
+function showDelivery(){
+  const turns=records.filter(r=>r.turn);
+  const chats=new Set(turns.map(r=>r.turn.conversation_id));
+  $('deliveryStatus').textContent=deliveryStatus+' · 本机原文 '+turns.length+' 条（'+chats.size+' 段对话）';
+}
 function render(){
+  showDelivery();
   const q=$('query').value;
   $('filters').replaceChildren();
   for(const f of ['全部',...kinds]){
@@ -346,10 +414,8 @@ function pick(mode){
       }else{
         if(f.size>100*1024*1024)problem('请在电脑上处理超过 100 MB 的文件');
         const data=JSON.parse(await f.text());
-        if(data.format!=='shiji-v1'||!Array.isArray(data.items))problem('请选择拾记备份文件');
-        backup=data;
-        if(data.head===OPEN_HEAD)await mergeBackup(null);
-        else panel('importPanel','恢复 '+data.items.length+' 条记录');
+        if(data.format!=='shiji-v1'||!Array.isArray(data.items))problem('请选择拾记的加密备份');
+        backup=data;panel('importPanel','恢复 '+data.items.length+' 条记录');
       }
     }catch(e){toast(e.name==='Error'?e.message:'无法读取文件，请检查格式')}
   };
@@ -357,7 +423,8 @@ function pick(mode){
 }
 handle('fileText',()=>pick('text'));
 handle('restore',()=>pick('backup'));
-async function mergeBackup(other){
+handle('merge',async()=>{
+  const other=await unlock($('oldPass').value,backup.head);
   const fingerprint=r=>r.original?r.original.hash+":"+r.original.index:JSON.stringify([r.kind,r.title,r.space,r.text,r.turn]);
   const have=new Set([...records,...originalParts].map(fingerprint)),rows=[];
   for(const row of backup.items){
@@ -369,32 +436,47 @@ async function mergeBackup(other){
   if(rows.length)await update(rows);
   closePanel();toast('已合并 '+rows.length+' 条记录');
   if(state.auto&&rows.length)await sync();
-}
-handle('merge',async()=>{
-  const other=backup.head===OPEN_HEAD?null:await unlock($('oldPass').value,backup.head);
-  await mergeBackup(other);
 });
-window.addEventListener('online',()=>{if(state?.auto)sync()});
+function lock(){
+  $('panel').close();document.body.replaceChildren();location.reload();
+}
+handle('lock',lock);
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden)hiddenSince=Date.now();
+  else if(hiddenSince&&Date.now()-hiddenSince>300000&&key)lock();
+});
+window.addEventListener('pageshow',e=>{if(e.persisted&&key)lock()});
+window.addEventListener('online',()=>{if(!$('home').hidden&&state.auto)sync()});
 (async()=>{
   if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'}).catch(()=>{});
   await initDB();state=await load();
-  if(!state)await commit({head:OPEN_HEAD,items:[],cursor:0,auto:true});
-  await refresh();
-  navigator.storage?.persist?.().catch(()=>{});
-  if(state.auto)await sync();
-  if(new URLSearchParams(location.search).get('open')==='zip'&&!location.hash&&!$('panel').open){
-    $('quickZip').click();
-  }else openFragment();
-})().catch(()=>toast('无法使用本机存储，请用非隐私模式打开'));
+  if(state?.head===btoa('{"format":"shiji-open-v1","v":10}')){
+    openCache=state;state=null;
+    $('intro').textContent='已恢复加密保护。请用原连接码和解密口令连接。旧版缓存会单独加密保留，不自动导入。';
+  }
+  if(state){header=state.head;passwordPage()}
+  $('gate').hidden=false;
+})().catch(()=>{$('gate').hidden=false;$('connect').disabled=true;toast('无法使用本机存储，请用非隐私模式打开')});
 
 async function receive(map){
+  let data=await api('delivery-key');
+  const algo={name:'RSA-OAEP',hash:'SHA-256'};
+  if(!data.box){
+    const pair=await crypto.subtle.generateKey({...algo,modulusLength:2048,publicExponent:new Uint8Array([1,0,1])},true,['encrypt','decrypt']);
+    const pub=await crypto.subtle.exportKey('jwk',pair.publicKey);
+    const priv=await seal(key,'inbox',await crypto.subtle.exportKey('jwk',pair.privateKey));
+    data=await api('delivery-key',{id:uid(),box:JSON.stringify({pub,priv})});
+  }
+
+  const priv=await crypto.subtle.importKey('jwk',await unseal(key,'inbox',JSON.parse(data.box).priv),algo,false,['decrypt']);
   const rows=await api('inbox'),ids=[];
-  if(!rows.length)return ids;
   for(const {id,box} of rows){
     try{
-      const parsed=JSON.parse(box);
-      const rec=parsed.plain;
-      if(!rec||typeof rec.text!=='string'||typeof rec.title!=='string')throw Error();
+      const {wrapped,body}=JSON.parse(box);
+      const raw=await crypto.subtle.decrypt({name:'RSA-OAEP'},priv,decode(wrapped));
+      const k=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['decrypt']);
+      const rec=await unseal(k,'send/'+id,body);
+      if(typeof rec.text!=='string'||typeof rec.title!=='string')throw Error();
       if(rec.turn){
         const t=rec.turn;
         if(!validTurn(t))throw Error();
@@ -425,9 +507,8 @@ handle('grant',async()=>{
   const rows=selection.filter(r=>chosen.has(r.id)).map(({title,text,kind})=>({title,text,kind}));
   if(!rows.length)return;
   if(enc.encode(JSON.stringify(rows)).length>700000)problem('所选内容超过 700 KB，请减少条数');
-  if(!confirm('允许 AI 客户端下载这 '+rows.length+' 条完整记录的副本？15 分钟内有效，会替换上次授权。'))return;
+  if(!confirm('允许配对的 AI 客户端下载这 '+rows.length+' 条完整记录的副本？15 分钟内有效，会替换上次授权。撤销无法收回已下载内容。'))return;
   const {pub,now}=await api('grant'),expires=now+900000;
-  if(!pub)problem('未配置读取公钥');
   const pk=await crypto.subtle.importKey('jwk',pub,{name:'RSA-OAEP',hash:'SHA-256'},false,['encrypt']);
   const raw=bytes(32),k=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['encrypt']);
   const wrapped=b64(new Uint8Array(await crypto.subtle.encrypt({name:'RSA-OAEP'},pk,raw)));
@@ -436,15 +517,32 @@ handle('grant',async()=>{
   closePanel();toast('已授权至 '+new Date(expires).toLocaleTimeString()+'，可在同步与备份中撤销');
 });
 
-{
-  const input=$('oldPass'),btn=node('button','显示','reveal'),wrap=node('div','','row secret');
-  btn.type='button';btn.id='oldPassShow';input.replaceWith(wrap);wrap.append(input,btn);
+let pinTimer;
+function hidePin(){
+  if(!$('digits'))return;
+  clearTimeout(pinTimer);
+  $('digits').textContent='';$('pinBox').hidden=true;
+  $('makePin').textContent='显示 6 位临时码';
+}
+handle('makePin',async()=>{
+  if(!$('pinBox').hidden){hidePin();return}
+  const {pin}=await api('pair-create',{device:state.device});
+  if(!$('panel').open||$('prefs').hidden||document.hidden)return;
+  $('digits').textContent=pin;$('pinBox').hidden=false;
+  $('makePin').textContent='隐藏连接码';
+  pinTimer=setTimeout(hidePin,300000);
+});
+$('panel').addEventListener('close',hidePin);
+for(const id of ['code','pass','confirmPass','oldPass']){
+  const input=$(id),btn=node('button','显示','reveal'),wrap=node('div','','row secret');
+  btn.type='button';btn.id=id+'Show';input.replaceWith(wrap);wrap.append(input,btn);
   const reset=()=>{input.type='password';btn.textContent='显示'};
   btn.onclick=()=>{if(input.type==='password'){input.type='text';btn.textContent='隐藏'}else reset()};
   input.addEventListener('change',()=>{if(!input.value)reset()});
   $('panel').addEventListener('close',reset);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)reset()});
 }
+document.addEventListener('visibilitychange',()=>{if(document.hidden)hidePin()});
 
 function openFragment(){
   if($('home').hidden||$('panel').open)return;
@@ -478,8 +576,7 @@ handle('createLink',async()=>{
   if(busy||rows.some(r=>!records.some(x=>x.version===r.version&&!x.dirty)))problem('资料正在更新或已变化，请同步后重新选择');
   const secret=hex(bytes(32)),id=await digestText(secret),claim=hex(bytes(32));
   const config={secret,name,ids:rows.map(r=>r.id)};
-  const sealedConfig=key?await seal(key,'link/'+id,config):b64(enc.encode(JSON.stringify(config)));
-  const payload={action:'create',id,writable:$('canWrite').checked,config:sealedConfig,
+  const payload={action:'create',id,writable:$('canWrite').checked,config:await seal(key,'link/'+id,config),
     claim:await digestText(claim),claimBox:await seal(await linkKey(claim),'mcp-claim',secret),...await buildSnapshot(config,rows)};
   if(!await api('links',payload))problem('已达 12 个连接，请撤销不用的连接');
   $('serviceUrl').value=location.origin+'/mcp';$('claimCode').value=claim;$('bearerCode').value=secret;
@@ -495,17 +592,13 @@ $('panel').addEventListener('close',()=>{
   for(const id of ['claimCode','bearerCode']){$(id).value='';$(id).type='password'}
   $('pairAI').querySelector('details').open=false;
 });
-async function readLinkConfig(link){
-  if(key)return unseal(key,'link/'+link.id,link.config);
-  return JSON.parse(new TextDecoder().decode(decode(link.config)));
-}
 async function refreshLinks(){
   const links=await api('links');
   const byId=new Map(records.map(r=>[r.id,r]));
   let failed=false;
   for(const link of links){
     try{
-      const config=await readLinkConfig(link);
+      const config=await unseal(key,'link/'+link.id,link.config);
       const rows=config.ids.map(id=>byId.get(id)).filter(r=>r&&!r.dirty);
       const data=await buildSnapshot(config,rows,link.revision);
       if(data)await api('links',{action:'refresh',id:link.id,...data});
@@ -520,7 +613,7 @@ async function listLinks(){
     area.textContent=links.length?'':'暂无长期连接';
     for(const link of links){
       let name='未知连接';
-      try{name=(await readLinkConfig(link)).name}catch{}
+      try{name=(await unseal(key,'link/'+link.id,link.config)).name}catch{}
       const item=node('div','','card'),remove=node('button','撤销连接','full danger');
       item.append(node('b',name),node('small',(link.writable?'读取和投递':'只读')+' · 到期 '+new Date(link.expires).toLocaleString()),remove);
       remove.onclick=async()=>{

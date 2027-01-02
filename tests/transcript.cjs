@@ -6,19 +6,22 @@ let b;
  b=await pw.chromium.launch({executablePath:process.env.CHROMIUM||'/usr/bin/chromium',args:['--no-sandbox']});
  const p=await b.newPage({...pw.devices['Pixel 7'],acceptDownloads:true});p.setDefaultTimeout(7500);
  p.on('dialog',d=>d.accept());p.on('pageerror',e=>console.error(e));
- await p.goto(base);await p.waitForFunction(()=>!busy&&!document.querySelector('#home').hidden);
+ await p.goto(base);await p.fill('#code','a'.repeat(48));await p.click('#connect');
+ for(const id of ['pass','confirmPass'])await p.fill('#'+id,'example passphrase 2026');
+ await p.click('#enter');await p.waitForFunction(()=>!busy&&!document.querySelector('#home').hidden);
  const messages=Array.from({length:13},(_,i)=>({id:'m'+i,sequence:i+1,role:i%2?'assistant':'user',text:'  你好\n<code>&😀 '+i+'  ',timestamp:'2026-01-01T12:34:56Z'})).filter(x=>x.sequence!==3);
  const send=()=>new Promise((ok,fail)=>{
-  const c=require('node:child_process').execFile(process.execPath,['send.mjs','--transcript'],{env:{...process.env,SHIJI_URL:base,SHIJI_SEND_TOKEN:''}},(e,out)=>e?fail(e):ok(out));
+  const c=require('node:child_process').execFile(process.execPath,['send.mjs','--transcript'],{env:{...process.env,SHIJI_URL:base,SHIJI_SEND_TOKEN:'b'.repeat(48)}},(e,out)=>e?fail(e):ok(out));
   c.stdin.end(JSON.stringify({conversation_id:'abc',title:'对话',messages}));
  });
  const fs=require('node:fs'),outbox=fs.mkdtempSync(require('node:os').tmpdir()+'/shiji-spool-');
  fs.writeFileSync(outbox+'/test.ready.json',JSON.stringify({conversation_id:'abc',title:'对话',messages}));
- const watch=()=>require('node:util').promisify(require('node:child_process').execFile)(process.execPath,['dot-watch.mjs','--once'],{env:{...process.env,SHIJI_URL:base,SHIJI_SEND_TOKEN:'',SHIJI_OUTBOX:outbox}});
+ const watch=()=>require('node:util').promisify(require('node:child_process').execFile)(process.execPath,['dot-watch.mjs','--once'],{env:{...process.env,SHIJI_URL:base,SHIJI_SEND_TOKEN:'b'.repeat(48),SHIJI_OUTBOX:outbox}});
  assert.match((await watch()).stdout,/12/);assert.equal((await watch()).stdout,'');
  assert.match(await send(),/duplicate/);
  await p.click('#migrate');await p.click('#tabOut');await p.click('#checkChats');await p.waitForSelector('#downloadChats');
  assert.match(await p.innerText('#coverage'),/12 条原文/);
+ assert.match(await p.innerText("#deliveryStatus"),/加密投递已连接 · 待收 0 条 · 本机原文 12 条/);
  assert(await p.isDisabled('#toJSON'));
  await p.click('#allHandoff');assert.match(await p.innerText('#handoffCount'),/12 条原文/);
  for(const name of ['toJSON','toText']){

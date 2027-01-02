@@ -16,7 +16,8 @@ async function open(ios){
  const p=await b.newPage({...pw.devices[ios?'iPhone 13':'Pixel 7'],acceptDownloads:true});p.setDefaultTimeout(5000);
  p.on('request',r=>{if(!r.url().startsWith(base)&&!r.url().startsWith('blob:'))errors.push(r.url())});
  p.on('pageerror',e=>{errors.push(e);console.error(e)});p.on('dialog',d=>d.accept());
- await p.goto(base);await p.waitForFunction(()=>!busy&&!document.querySelector('#home').hidden);
+ await p.goto(base);await p.fill('#code','a'.repeat(48));await p.click('#connect');
+ await p.fill('#pass',pass);if(!ios)await p.fill('#confirmPass',pass);await p.uncheck('#initialAuto');await p.click('#enter');await p.waitForSelector('#home');
  return p;
 }
 async function load(p,name){
@@ -42,15 +43,17 @@ let p;
  await p.click('#migrate');await p.click('#tabOut');await download(p,'#secureZip','secure.zip');
  await p.click('#portableZip');await p.click('#selectImports');await download(p,'#commitImports','plain.zip');
  run(`import zipfile,json
+a=zipfile.ZipFile('secure.zip')
+assert b'safe answer' not in a.read('archive.shiji')
 b=zipfile.ZipFile('plain.zip')
 assert len(json.loads(b.read('memories.json'))['records'])==4 and b'safe answer' in b.read('conversations.md')
 `);
  console.log('Deflate import, prompt, selection, dedup and both exports passed');
  await b.close();p=await open(true);
- assert.equal(await p.locator('.entry').count(),4);
  await p.click('#migrate');await p.screenshot({path:temp+'/mobile.png'});console.log(temp);
- await p.setInputFiles('#sourceFile',temp+'/secure.zip');await p.waitForSelector('#review');assert.match(await p.innerText('#originNote'),/跳过 4/);
- await p.click('#returnMigrate');await p.click('#tabOut');await p.click('#gemStart');
+ await p.setInputFiles('#sourceFile',temp+'/secure.zip');await p.fill('#zipPassword','bad');await p.click('#openArchive');await p.waitForSelector('#toast');assert.match(await p.innerText('#toast'),/口令/);
+ await p.fill('#zipPassword',pass);await p.click('#openArchive');await p.waitForSelector('#review');await save(p,4);
+ await p.click('#migrate');await p.click('#tabOut');await p.click('#gemStart');
  await p.setInputFiles('#gemFile',temp+'/plain.zip');await p.waitForSelector('#gemResults');
  assert.match(await p.innerText('#gemInfo'),/通用资料包/);
  assert.equal(await p.inputValue('#gemText'),'');
