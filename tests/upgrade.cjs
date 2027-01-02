@@ -19,12 +19,12 @@ const host=http.createServer((req,res)=>{
  old=false;
  const p=await ctx.newPage();p.setDefaultTimeout(12000);await p.goto(url);
  assert.equal(await p.innerText('body'),'old');
- await p.goto(url+'/?open=zip&v=97');
- await p.fill('#code','a'.repeat(48));await p.click('#connect');
- for(const id of ['pass','confirmPass'])await p.fill('#'+id,'example passphrase 2026');
- await p.uncheck('#initialAuto');await p.click('#enter');await p.waitForSelector('#targetAI');
- await p.waitForFunction(async()=>!(await caches.keys()).includes('shiji-7'));
- await ctx.setOffline(true);await p.goto(url);await p.fill('#pass','example passphrase 2026');await p.click('#enter');
+ await p.goto(url+'/?open=zip&v=100');
+ await p.waitForSelector('#targetAI');
+ await first.close();
+ await p.waitForFunction(async()=>{const k=await caches.keys();return k.includes('shiji-10-0')&&!k.includes('shiji-7')});
+ await p.evaluate(()=>new Promise(r=>setTimeout(r,150)));
+ await ctx.setOffline(true);await p.goto(url);await p.waitForSelector('#quickZip');
  await p.click('#quickZip');await p.waitForSelector('#targetAI');
  console.log('Old cache bypass, direct ZIP launch, offline unlock and updated home button passed');
 })().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{if(b)await b.close();host.close()});

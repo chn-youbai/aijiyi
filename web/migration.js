@@ -323,8 +323,17 @@ $('sourceFile').onchange=async()=>{
       parseText(await f.text(),f.name,rows,source);
     }
     if(s!==session)return;
-    if(encrypted)panel('zipUnlock','解密备份');
-    else review(rows,[...source].join('、'));
+    if(encrypted){
+      if(encrypted.head===OPEN_HEAD){
+        const rows=[],parts=[];
+        for(const item of encrypted.items){
+          const r=await readRecord(null,item);
+          if(!r.deleted)(r.original?parts:rows).push(r);
+        }
+        for(const group of groupsOf(parts)){await rebuild(group);rows.push(originalRow(group))}
+        review(rows,'拾记备份');
+      }else panel('zipUnlock','解密备份');
+    }else review(rows,[...source].join('、'));
   }catch(e){if(s===session)toast(e.name==='Error'?e.message:'读取失败，请检查格式，或解压后选择 JSON')}
   finally{$('chooseZip').disabled=false;$('fileStatus').textContent='只处理可识别的文字，附件和其他文件会跳过。'}
 };

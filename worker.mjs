@@ -1,4 +1,4 @@
-// The deployment bundle prepends ASSETS. The Worker never gets the encryption password.
+// The deployment bundle prepends ASSETS.
 const headers = {
   'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff',
   'Content-Security-Policy':"default-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none'; connect-src 'self'; img-src 'self' data:",
@@ -11,51 +11,8 @@ async function pinHash(pin){
   return Array.from(new Uint8Array(d),n=>n.toString(16).padStart(2,'0')).join('');
 }
 async function api(req,env,url){
-  if(url.pathname==='/api/pair-use'||url.pathname==='/api/pair-create'){
-    const n=Number(req.headers.get('Content-Length'));
-    if(req.method!=='POST'||req.headers.get('Content-Type')!=='application/json'||!n||n>500)return json({},400);
-    if(url.pathname==='/api/pair-use'){
-      const {pin}=await req.json();
-      if(typeof pin!=='string'||!/^\d{6}$/.test(pin))return json({},400);
-      const hash=await pinHash(pin);
-      if(env.LOGIN_HASH&&env.LOGIN_BOX){
-        const epoch=Math.floor(Date.now()/900000);
-        const allowed=await env.DB.prepare(`INSERT INTO login_limit VALUES(1,?,1)
-          ON CONFLICT(slot) DO UPDATE SET hits=CASE WHEN epoch=excluded.epoch THEN hits+1 ELSE 1 END,epoch=excluded.epoch
-          WHERE epoch<>excluded.epoch OR hits<10 RETURNING hits`).bind(epoch).first();
-        if(!allowed)return json({},429);
-        if(crypto.subtle.timingSafeEqual(new TextEncoder().encode(hash),new TextEncoder().encode(env.LOGIN_HASH))){
-          const head=await env.DB.prepare("SELECT box FROM vault WHERE id='header'").first();
-          const keys=await env.DB.prepare("SELECT box FROM delivery WHERE id='keys'").first();
-          return json({head:head.box,sealed:{wrapped:env.LOGIN_BOX,priv:JSON.parse(keys.box).priv}});
-        }
-      }
-      const row=await env.DB.prepare(`UPDATE pairing SET attempts=CASE WHEN digest=? THEN 0 ELSE attempts-1 END
-        WHERE slot=1 AND attempts>0 AND expires>? RETURNING CASE WHEN digest=? THEN device ELSE NULL END AS sealed`).bind(hash,Date.now(),hash).first();
-      if(!row?.sealed)return json({},401);
-      const head=await env.DB.prepare("SELECT box FROM vault WHERE id='header'").first();
-      return json({sealed:row.sealed,head:head.box});
-    }
-  }
-
-  const token=(req.headers.get('Authorization')||'').match(/^Bearer ([a-f0-9]{48})$/)?.[1];
-  const sending=url.pathname==='/api/send'||url.pathname==='/api/public-key';
-  const hash=url.pathname==='/api/recall'?env.READ_HASH:sending?env.SEND_HASH:env.ACCESS_HASH;
-  if(!token||!hash) return json({},401);
-  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token));
-  const expected=Uint8Array.from(hash.match(/../g),h=>parseInt(h,16));
-  if(!crypto.subtle.timingSafeEqual(digest,expected)) return json({},401);
   const db=env.DB;
   if(url.pathname==='/api/links')return manageLinks(req,db);
-  if(url.pathname==='/api/pair-create'){
-    const {device}=await req.json();
-    if(typeof device!=='string'||!/^[a-zA-Z0-9+/=]{104}$/.test(device))return json({},400);
-    let value;
-    do{value=crypto.getRandomValues(new Uint32Array(1))[0]}while(value>=4294000000);
-    const pin=String(value%1000000).padStart(6,'0');
-    await db.prepare("INSERT OR REPLACE INTO pairing VALUES(1,?,?,?,5)").bind(await pinHash(pin),device,Date.now()+300000).run();
-    return json({pin});
-  }
 
   if(url.pathname==='/api/recall'||url.pathname==='/api/grant'){
     const now=Date.now();
@@ -63,7 +20,7 @@ async function api(req,env,url){
       await db.prepare('DELETE FROM ai_share WHERE expires<=?').bind(now).run();
       const row=await db.prepare('SELECT box,expires FROM ai_share WHERE expires>?').bind(now).first();
       if(url.pathname==='/api/recall')return json(row||{});
-      return json({pub:JSON.parse(env.READER_PUBLIC),now,expires:row?.expires||0});
+      return json({pub:env.READER_PUBLIC?JSON.parse(env.READER_PUBLIC):null,now,expires:row?.expires||0});
     }
     if(url.pathname!=='/api/grant'||req.method!=='POST')return json({},405);
     const n=Number(req.headers.get('Content-Length'));
@@ -72,15 +29,14 @@ async function api(req,env,url){
     if(revoke===true){
       await db.prepare('DELETE FROM ai_share WHERE slot=1').run();
     }else{
-      if(typeof box!=='string'||box.length<550||box.length>980000||!Number.isSafeInteger(expires)||expires<=now||expires>now+900000)return json({},400);
+      if(typeof box!=='string'||box.length<10||box.length>980000||!Number.isSafeInteger(expires)||expires<=now||expires>now+900000)return json({},400);
       await db.prepare('INSERT OR REPLACE INTO ai_share VALUES (1,?,?)').bind(expires,box).run();
     }
     return json({ok:true});
   }
 
   if(url.pathname==='/api/public-key'){
-    const row=await db.prepare("SELECT box FROM delivery WHERE id='keys'").first();
-    return json({pub:row?JSON.parse(row.box).pub:null});
+    return json({pub:null,plain:true});
   }
   if(url.pathname==='/api/delivery-key'&&req.method==='GET'){
     return json(await db.prepare("SELECT box FROM delivery WHERE id='keys'").first()||{});
@@ -99,13 +55,13 @@ async function api(req,env,url){
     if(url.pathname==='/api/ack'){
       await db.prepare("DELETE FROM delivery WHERE id=?").bind(id).run();return json({ok:true});
     }
-    if(typeof box!=='string'||box.length<400||box.length>640000)return json({},400);
+    if(typeof box!=='string'||box.length<10||box.length>640000)return json({},400);
     if(url.pathname==='/api/delivery-key'){
       if(box.length>12000)return json({},400);
       await db.prepare("INSERT OR IGNORE INTO delivery VALUES('keys',?)").bind(box).run();
       return json(await db.prepare("SELECT box FROM delivery WHERE id='keys'").first());
     }
-    const res=await db.prepare("INSERT OR IGNORE INTO delivery SELECT ?,? WHERE (SELECT count(*) FROM delivery)<201 AND EXISTS(SELECT 1 FROM delivery WHERE id='keys')").bind(id,box).run();
+    const res=await db.prepare("INSERT OR IGNORE INTO delivery SELECT ?,? WHERE (SELECT count(*) FROM delivery)<201").bind(id,box).run();
     if(res.meta.changes)return json({ok:true,id});
     if(await db.prepare('SELECT 1 FROM delivery WHERE id=?').bind(id).first())return json({ok:true,id,duplicate:true});
     return json({},409);
@@ -127,7 +83,7 @@ async function api(req,env,url){
   const {id,version,prev,box}=data||{};
   const uuid=v=>typeof v==='string'&&/^[0-9a-f-]{36}$/.test(v);
   if(!(uuid(id)||id==='header')||!uuid(version)||!(prev===''||uuid(prev))||
-     typeof box!=='string'||box.length<40||box.length>1040000||!/^[a-zA-Z0-9+/=]+$/.test(box)||
+     typeof box!=='string'||box.length<10||box.length>1040000||!/^[a-zA-Z0-9+/=]+$/.test(box)||
      (id==='header'&&(prev!==''||box.length>256))) return json({},400);
   // A changed row gets a fresh sequence number. Compare previous versions atomically.
   const q=prev
